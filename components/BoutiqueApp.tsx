@@ -51,8 +51,10 @@ import { ExpenseModal } from './ExpenseModal';
 import { ShopSwitcher } from './ShopSwitcher';
 
 export function BoutiqueApp() {
-  const [data, setData] = useState<ShopDataSnapshot | null>(null);
-  const [shops, setShops] = useState<ShopSummary[]>([]);
+  const [data, setData] = useState<ShopDataSnapshot>(() =>
+    dataLayer.getSnapshot()
+  );
+  const [shops, setShops] = useState<ShopSummary[]>(() => dataLayer.getShops());
   const [user, setUser] = useState<AuthUserProfile | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [chatOpen, setChatOpen] = useState(false);
@@ -66,7 +68,9 @@ export function BoutiqueApp() {
   const [quickSaleOpen, setQuickSaleOpen] = useState(false);
   const [quickPurchaseOpen, setQuickPurchaseOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
-  const [queuedCount, setQueuedCount] = useState(0);
+  const [queuedCount, setQueuedCount] = useState<number>(
+    () => dataLayer.getOfflineQueue().length
+  );
   const [resetVersion, setResetVersion] = useState(0);
   const isOnline = useOnlineStatus();
 
@@ -91,47 +95,44 @@ export function BoutiqueApp() {
     [syncCloudIfActive]
   );
 
-  // Initial hydration (local cache first for instant load, then Supabase if configured)
+  // Sync URL prompt & optional Supabase cloud state on mount
   useEffect(() => {
-    const rafId = window.requestAnimationFrame(() => {
-      const existing = dataLayer.getSnapshot();
-      setQueuedCount(dataLayer.getOfflineQueue().length);
-      setShops(dataLayer.getShops());
-      const params = new URLSearchParams(window.location.search);
-      const urlPrompt = params.get('prompt')?.trim();
-      if (existing.settings.onboarded) {
-        window.localStorage.setItem('zando_entered_app_v1', '1');
-      }
-      setData(existing);
+    const existing = dataLayer.getSnapshot();
+    const params = new URLSearchParams(window.location.search);
+    const urlPrompt = params.get('prompt')?.trim();
+    if (existing.settings.onboarded) {
+      window.localStorage.setItem('zando_entered_app_v1', '1');
+    }
 
-      if (urlPrompt && existing.settings.onboarded) {
+    if (urlPrompt && existing.settings.onboarded) {
+      window.history.replaceState({}, '', window.location.pathname);
+      const timer = window.setTimeout(() => {
         setChatOpen(true);
         setPendingPrompt({ id: Date.now(), text: urlPrompt });
-        window.history.replaceState({}, '', window.location.pathname);
-      }
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
 
-      if (isSupabaseConfigured()) {
-        void (async () => {
-          const authUser = await supabaseSync.getCurrentUser();
-          if (!authUser) return;
-          setUser(authUser);
-          const remoteShops = await supabaseSync.listShops();
-          if (remoteShops.length > 0) {
-            setShops(remoteShops);
-            const activeId = dataLayer.getActiveShopId();
-            const chosen =
-              remoteShops.find((s) => s.id === activeId) || remoteShops[0];
-            const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
-            if (remoteSnap) {
-              dataLayer.replaceSnapshot(remoteSnap, chosen.id);
-              setData(remoteSnap);
-              setResetVersion((v) => v + 1);
-            }
+    if (isSupabaseConfigured()) {
+      void (async () => {
+        const authUser = await supabaseSync.getCurrentUser();
+        if (!authUser) return;
+        setUser(authUser);
+        const remoteShops = await supabaseSync.listShops();
+        if (remoteShops.length > 0) {
+          setShops(remoteShops);
+          const activeId = dataLayer.getActiveShopId();
+          const chosen =
+            remoteShops.find((s) => s.id === activeId) || remoteShops[0];
+          const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
+          if (remoteSnap) {
+            dataLayer.replaceSnapshot(remoteSnap, chosen.id);
+            setData(remoteSnap);
+            setResetVersion((v) => v + 1);
           }
-        })();
-      }
-    });
-    return () => window.cancelAnimationFrame(rafId);
+        }
+      })();
+    }
   }, []);
 
   const handleQueueChange = useCallback((count: number) => {

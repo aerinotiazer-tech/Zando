@@ -173,6 +173,18 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       emptyOutDir: true,
+      rolldownOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (id.includes('@supabase')) return 'vendor-supabase';
+              if (id.includes('motion')) return 'vendor-motion';
+              if (id.includes('react-router')) return 'vendor-router';
+              if (id.includes('lucide-react')) return 'vendor-icons';
+            }
+          },
+        },
+      },
     },
   };
 });

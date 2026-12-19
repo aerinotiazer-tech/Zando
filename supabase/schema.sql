@@ -1,0 +1,211 @@
+-- BoutiqueIA Multi-Tenant SaaS Schema for Supabase (PostgreSQL)
+-- Run this script once in the Supabase SQL Editor.
+
+create extension if not exists "pgcrypto";
+
+-- 1. Shops (tenants)
+create table if not exists public.shops (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  city text not null default 'Niamey',
+  phone text,
+  currency text not null default 'FCFA',
+  plan text not null default 'free' check (plan in ('free', 'pro')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- 2. Shop members (future-proof multi-user roles per shop)
+create table if not exists public.shop_members (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null default 'owner' check (role in ('owner', 'manager', 'cashier')),
+  created_at timestamptz not null default now(),
+  unique (shop_id, user_id)
+);
+
+-- Helper: check if the authenticated user belongs to a shop
+create or replace function public.is_shop_member(target_shop_id uuid)
+returns boolean
+language sql
+security definer
+stable
+as $$
+  select exists (
+    select 1 from public.shops s
+    where s.id = target_shop_id and s.owner_id = auth.uid()
+  ) or exists (
+    select 1 from public.shop_members m
+    where m.shop_id = target_shop_id and m.user_id = auth.uid()
+  );
+$$;
+
+-- 3. Products
+create table if not exists public.products (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  name text not null,
+  unit text not null default 'unité',
+  stock numeric not null default 0,
+  buy_price numeric not null default 0,
+  sell_price numeric not null default 0,
+  alert_threshold numeric not null default 3,
+  updated_at timestamptz not null default now()
+);
+create index if not exists idx_products_shop on public.products(shop_id);
+
+-- 4. Customers
+create table if not exists public.customers (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  name text not null,
+  phone text,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_customers_shop on public.customers(shop_id);
+
+-- 5. Sales
+create table if not exists public.sales (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  product_id text references public.products(id) on delete set null,
+  product_name text not null,
+  quantity numeric not null,
+  unit_price numeric not null default 0,
+  unit_cost numeric not null default 0,
+  total numeric not null default 0,
+  paid_amount numeric not null default 0,
+  customer_id text references public.customers(id) on delete set null,
+  customer_name text,
+  paid boolean not null default true,
+  debt_id text,
+  date timestamptz not null default now(),
+  source text not null default 'manual' check (source in ('manual', 'ai', 'demo'))
+);
+create index if not exists idx_sales_shop_date on public.sales(shop_id, date desc);
+
+-- 6. Purchases
+create table if not exists public.purchases (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  product_id text references public.products(id) on delete set null,
+  product_name text not null,
+  quantity numeric not null,
+  unit_price numeric not null default 0,
+  total numeric not null default 0,
+  date timestamptz not null default now(),
+  source text not null default 'manual' check (source in ('manual', 'ai', 'demo'))
+);
+create index if not exists idx_purchases_shop_date on public.purchases(shop_id, date desc);
+
+-- 7. Expenses
+create table if not exists public.expenses (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  label text not null,
+  category text not null default 'autre' check (category in ('loyer', 'electricite', 'transport', 'salaires', 'autre')),
+  amount numeric not null default 0,
+  date timestamptz not null default now(),
+  source text not null default 'manual' check (source in ('manual', 'ai', 'demo'))
+);
+create index if not exists idx_expenses_shop_date on public.expenses(shop_id, date desc);
+
+-- 8. Debts
+create table if not exists public.debts (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  customer_id text not null references public.customers(id) on delete cascade,
+  customer_name text not null,
+  product_name text not null,
+  quantity numeric not null default 1,
+  original_amount numeric not null default 0,
+  amount numeric not null default 0,
+  paid boolean not null default false,
+  created_at timestamptz not null default now(),
+  paid_at timestamptz,
+  sale_id text,
+  source text not null default 'manual' check (source in ('manual', 'ai', 'demo'))
+);
+create index if not exists idx_debts_shop_paid on public.debts(shop_id, paid);
+
+-- 9. Debt Payments
+create table if not exists public.debt_payments (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  debt_id text not null references public.debts(id) on delete cascade,
+  customer_id text not null references public.customers(id) on delete cascade,
+  customer_name text not null,
+  amount numeric not null default 0,
+  date timestamptz not null default now()
+);
+create index if not exists idx_debt_payments_shop_date on public.debt_payments(shop_id, date desc);
+
+-- 10. Persistent AI Chat Messages
+create table if not exists public.chat_messages (
+  id text primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  role text not null check (role in ('user', 'assistant', 'error')),
+  text text not null,
+  is_voice boolean not null default false,
+  ai_response jsonb,
+  confirmation_state text,
+  data_card jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_chat_shop_date on public.chat_messages(shop_id, created_at desc);
+
+-- 11. Shop Snapshot Notification State
+create table if not exists public.shop_notifications (
+  shop_id uuid primary key references public.shops(id) on delete cascade,
+  last_action jsonb,
+  updated_at timestamptz not null default now()
+);
+
+-- 12. AI Usage Logs (future SaaS metering / billing)
+create table if not exists public.ai_usage_logs (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid references public.shops(id) on delete set null,
+  user_id uuid references auth.users(id) on delete set null,
+  provider text not null,
+  transcription_provider text,
+  intent text,
+  created_at timestamptz not null default now()
+);
+
+-- Row Level Security (strict per-shop isolation)
+alter table public.shops enable row level security;
+alter table public.shop_members enable row level security;
+alter table public.products enable row level security;
+alter table public.customers enable row level security;
+alter table public.sales enable row level security;
+alter table public.purchases enable row level security;
+alter table public.expenses enable row level security;
+alter table public.debts enable row level security;
+alter table public.debt_payments enable row level security;
+alter table public.chat_messages enable row level security;
+alter table public.shop_notifications enable row level security;
+alter table public.ai_usage_logs enable row level security;
+
+create policy "shops_select_member" on public.shops for select using (public.is_shop_member(id));
+create policy "shops_insert_owner" on public.shops for insert with check (owner_id = auth.uid());
+create policy "shops_update_owner" on public.shops for update using (owner_id = auth.uid());
+create policy "shops_delete_owner" on public.shops for delete using (owner_id = auth.uid());
+
+create policy "members_select" on public.shop_members for select using (public.is_shop_member(shop_id));
+create policy "members_manage_owner" on public.shop_members for all using (
+  exists (select 1 from public.shops s where s.id = shop_id and s.owner_id = auth.uid())
+);
+
+create policy "products_rw" on public.products for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "customers_rw" on public.customers for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "sales_rw" on public.sales for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "purchases_rw" on public.purchases for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "expenses_rw" on public.expenses for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "debts_rw" on public.debts for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "debt_payments_rw" on public.debt_payments for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "chat_messages_rw" on public.chat_messages for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "notifications_rw" on public.shop_notifications for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+create policy "ai_usage_select" on public.ai_usage_logs for select using (user_id = auth.uid() or public.is_shop_member(shop_id));
+create policy "ai_usage_insert" on public.ai_usage_logs for insert with check (user_id = auth.uid());

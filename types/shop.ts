@@ -1,0 +1,265 @@
+export type TabId = 'dashboard' | 'debts' | 'stock' | 'history';
+
+export interface ShopSettings {
+  shopId?: string;
+  shopName: string;
+  city?: string;
+  phone?: string;
+  plan?: 'free' | 'pro';
+  onboarded: boolean;
+  createdAt: string;
+}
+
+export interface ShopSummary {
+  id: string;
+  name: string;
+  city: string;
+  phone?: string;
+  plan: 'free' | 'pro';
+  createdAt: string;
+}
+
+export interface AuthUserProfile {
+  id: string;
+  email: string;
+  mode: 'supabase' | 'local';
+}
+
+export interface TopProductStat {
+  productName: string;
+  quantity: number;
+  revenue: number;
+  margin: number;
+  sharePercent: number;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  unit: string;
+  stock: number;
+  buyPrice: number;
+  sellPrice: number;
+  alertThreshold: number;
+  updatedAt: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone?: string;
+  createdAt: string;
+}
+
+export interface Sale {
+  id: string;
+  productId: string | null;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  unitCost?: number; // Snapshot of buyPrice at time of sale for accurate margin
+  total: number;
+  paidAmount?: number; // Amount paid upfront (for partial payments)
+  customerId: string | null;
+  customerName: string | null;
+  paid: boolean;
+  debtId?: string | null;
+  date: string; // ISO string
+  source: 'manual' | 'ai' | 'demo';
+}
+
+export interface Purchase {
+  id: string;
+  productId: string | null;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  date: string; // ISO string
+  source: 'manual' | 'ai' | 'demo';
+}
+
+export type ExpenseCategory =
+  | 'loyer'
+  | 'electricite'
+  | 'transport'
+  | 'salaires'
+  | 'autre';
+
+export interface Expense {
+  id: string;
+  label: string;
+  category: ExpenseCategory;
+  amount: number;
+  date: string; // ISO string
+  source: 'manual' | 'ai' | 'demo';
+}
+
+export interface DebtPayment {
+  id: string;
+  debtId: string;
+  customerId: string;
+  customerName: string;
+  amount: number;
+  date: string; // ISO string
+}
+
+export interface Debt {
+  id: string;
+  customerId: string;
+  customerName: string;
+  productName: string;
+  quantity: number;
+  originalAmount?: number; // Full initial debt before partial payments
+  amount: number; // Remaining unpaid amount
+  paid: boolean;
+  createdAt: string; // ISO string
+  paidAt?: string | null;
+  saleId?: string | null;
+  source: 'manual' | 'ai' | 'demo';
+}
+
+export interface LastActionNotification {
+  id: string;
+  title: string;
+  message: string;
+  timestamp: string; // ISO string
+  kind: 'sale' | 'debt' | 'purchase' | 'debt_paid' | 'expense' | 'product' | 'mixed';
+}
+
+export type AIActionType =
+  | 'sale'
+  | 'debt'
+  | 'purchase'
+  | 'debt_paid'
+  | 'expense'
+  | 'product';
+
+export interface AIAction {
+  type: AIActionType;
+  product: string;
+  quantity: number;
+  unit_price: number;
+  total: number;
+  paid_amount?: number; // Optional upfront partial payment for credit sales
+  customer: string | null;
+  paid: boolean;
+  category?: ExpenseCategory | null;
+  unit?: string | null; // Used when type === 'product'
+  buy_price?: number | null; // Used when type === 'product'
+  sell_price?: number | null; // Used when type === 'product'
+  alert_threshold?: number | null; // Used when type === 'product'
+}
+
+export interface AIResponse {
+  intent: 'record' | 'question' | 'unclear';
+  transcript: string;
+  actions: AIAction[];
+  answer: string;
+  needs_clarification: string | null;
+  meta?: {
+    provider?: 'gemini' | 'groq' | null;
+    transcriptionProvider?: 'groq-whisper' | 'gemini' | null;
+  };
+}
+
+export interface QueuedMessage {
+  id: string;
+  text?: string;
+  audioBase64?: string;
+  audioMimeType?: string;
+  createdAt: string;
+}
+
+export interface ChatTurnContext {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface ShopDataSnapshot {
+  settings: ShopSettings;
+  products: Product[];
+  customers: Customer[];
+  sales: Sale[];
+  purchases: Purchase[];
+  expenses: Expense[];
+  debts: Debt[];
+  debtPayments: DebtPayment[];
+  lastAction: LastActionNotification | null;
+}
+
+export interface AssistantDataContext {
+  shopName: string;
+  todayISO: string;
+  products: Array<{
+    name: string;
+    unit: string;
+    stock: number;
+    buyPrice: number;
+    sellPrice: number;
+    alertThreshold: number;
+  }>;
+  customers: Array<{ name: string; phone?: string }>;
+  openDebts: Array<{
+    customer: string;
+    product: string;
+    quantity: number;
+    amount: number;
+    date: string;
+  }>;
+  recentSales: Array<{
+    product: string;
+    quantity: number;
+    unitPrice: number;
+    unitCost: number;
+    total: number;
+    customer: string | null;
+    paid: boolean;
+    date: string;
+  }>;
+  recentPurchases: Array<{
+    product: string;
+    quantity: number;
+    unitPrice: number;
+    total: number;
+    date: string;
+  }>;
+  recentExpenses: Array<{
+    label: string;
+    category: ExpenseCategory;
+    amount: number;
+    date: string;
+  }>;
+  summary: {
+    todaySalesTotal: number;
+    todaySalesCount: number;
+    weekProfit: number;
+    weekMargin: number;
+    weekSales: number;
+    weekExpenses: number;
+    totalUnpaidDebts: number;
+    lowStockProducts: string[];
+  };
+}
+
+export interface ChatDataCard {
+  kind: 'debts' | 'profit' | 'stock';
+  title: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'error';
+  text: string;
+  isVoice?: boolean;
+  isQueued?: boolean;
+  timestamp: string;
+  aiResponse?: AIResponse;
+  confirmationState?: 'pending' | 'editing' | 'confirmed' | 'cancelled';
+  dataCard?: ChatDataCard | null;
+  retryPayload?: {
+    text?: string;
+    audioBase64?: string;
+    audioMimeType?: string;
+  };
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Zando",
+  "description": "Cahier de boutique vocal et simple pour commerçants à Niamey : produits, ventes, crédits clients, dépenses et stock en FCFA.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

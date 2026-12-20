@@ -97,7 +97,7 @@ export function QuickPurchaseModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="purchase-modal-title"
@@ -109,12 +109,12 @@ export function QuickPurchaseModal({
             exit={{ y: 32, opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] rounded-t-[26px] border border-white/90 bg-[#f0f0f0] p-5 pb-7 shadow-xl sm:rounded-[26px]"
+            className="w-full max-w-[440px] rounded-t-xl border border-[#23221f]/10 bg-[#f7f6f3] p-5 pb-7 shadow-xl sm:rounded-xl sm:p-6"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <h2
                 id="purchase-modal-title"
-                className="text-xl font-extrabold text-[#141414]"
+                className="text-xl font-extrabold tracking-[-0.02em] text-[#23221f]"
               >
                 Approvisionner le stock
               </h2>
@@ -122,120 +122,122 @@ export function QuickPurchaseModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#141414]"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23221f]/10 bg-white text-[#23221f] transition hover:bg-[#efede6]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-              <div>
-                <label
-                  htmlFor="qp-product"
-                  className="mb-1 block text-sm font-bold text-[#141414]/80"
-                >
-                  Produit
-                </label>
-                <select
-                  id="qp-product"
-                  value={selectedProductId}
-                  onChange={(e) => handleProductChange(e.target.value)}
-                  className="min-h-[48px] w-full rounded-full border border-white bg-white px-4 text-base font-bold text-[#141414] focus:border-[#3d7a3e] focus:outline-none"
-                >
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.stock} {formatUnitPlural(p.unit, p.stock)}) — achat {formatFCFA(p.buyPrice, 'F')}
-                    </option>
-                  ))}
-                  <option value="__custom__">+ Nouveau produit...</option>
-                </select>
-              </div>
-
-              {selectedProductId === '__custom__' && (
+              <div className="space-y-3 rounded-xl border border-[#23221f]/10 bg-white p-4">
                 <div>
                   <label
-                    htmlFor="qp-custom"
-                    className="mb-1 block text-sm font-bold text-[#141414]/80"
+                    htmlFor="qp-product"
+                    className="mb-1 block text-xs font-semibold text-[#23221f]/70"
                   >
-                    Nom du nouveau produit
+                    Produit
                   </label>
-                  <input
-                    id="qp-custom"
-                    type="text"
-                    value={customProduct}
-                    onChange={(e) => setCustomProduct(e.target.value)}
-                    placeholder="Ex : Farine, Biscuit..."
-                    className="min-h-[48px] w-full rounded-full border border-white bg-white px-4 text-base focus:border-[#3d7a3e] focus:outline-none"
-                  />
+                  <select
+                    id="qp-product"
+                    value={selectedProductId}
+                    onChange={(e) => handleProductChange(e.target.value)}
+                    className="min-h-[46px] w-full rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] px-3.5 text-sm font-semibold text-[#23221f] focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.stock} {formatUnitPlural(p.unit, p.stock)}) — achat {formatFCFA(p.buyPrice, 'F')}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Nouveau produit...</option>
+                  </select>
                 </div>
-              )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <span className="mb-1 block text-sm font-bold text-[#141414]/80">
-                    Quantité
-                  </span>
-                  <div className="flex min-h-[48px] items-center justify-between rounded-full border border-white bg-white px-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                      aria-label="Diminuer la quantité"
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f0f0f0] text-[#141414]"
+                {selectedProductId === '__custom__' && (
+                  <div>
+                    <label
+                      htmlFor="qp-custom"
+                      className="mb-1 block text-xs font-semibold text-[#23221f]/70"
                     >
-                      <Minus className="h-4 w-4" />
-                    </button>
-                    <span className="bia-num text-lg text-[#141414]">
-                      {quantity}
+                      Nom du nouveau produit
+                    </label>
+                    <input
+                      id="qp-custom"
+                      type="text"
+                      value={customProduct}
+                      onChange={(e) => setCustomProduct(e.target.value)}
+                      placeholder="Ex : Farine, Biscuit..."
+                      className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <span className="mb-1 block text-xs font-semibold text-[#23221f]/70">
+                      Quantité
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => q + 1)}
-                      aria-label="Augmenter la quantité"
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e2ebc9] text-[#3d7a3e]"
+                    <div className="flex min-h-[46px] items-center justify-between rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                        aria-label="Diminuer la quantité"
+                        className="flex h-9 w-9 items-center justify-center rounded-md bg-white text-[#23221f] hover:bg-[#efede6]"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <span className="text-base font-extrabold text-[#23221f] tabular-nums">
+                        {quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setQuantity((q) => q + 1)}
+                        aria-label="Augmenter la quantité"
+                        className="flex h-9 w-9 items-center justify-center rounded-md bg-[#3D7A3E] text-white hover:bg-[#316432]"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="qp-price"
+                      className="mb-1 block text-xs font-semibold text-[#23221f]/70"
                     >
-                      <Plus className="h-4 w-4" />
-                    </button>
+                      Prix achat (F)
+                    </label>
+                    <input
+                      id="qp-price"
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      value={unitPrice}
+                      onChange={(e) => setUnitPrice(e.target.value)}
+                      placeholder="0"
+                      className="min-h-[46px] w-full rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] px-3.5 text-sm font-extrabold text-[#23221f] tabular-nums focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
+                    />
                   </div>
                 </div>
-
-                <div>
-                  <label
-                    htmlFor="qp-price"
-                    className="mb-1 block text-sm font-bold text-[#141414]/80"
-                  >
-                    Prix achat (F)
-                  </label>
-                  <input
-                    id="qp-price"
-                    type="number"
-                    min={0}
-                    inputMode="numeric"
-                    value={unitPrice}
-                    onChange={(e) => setUnitPrice(e.target.value)}
-                    placeholder="0"
-                    className="min-h-[48px] w-full rounded-full border border-white bg-white px-4 text-base font-extrabold tabular-nums focus:border-[#3d7a3e] focus:outline-none"
-                  />
-                </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-2xl bg-[#f9f1e8] px-4 py-3">
-                <span className="text-sm font-bold text-[#141414]/75">
+              <div className="flex items-center justify-between rounded-xl border border-[#9a5b13]/20 bg-[#f9f3ea] px-4 py-3.5">
+                <span className="text-sm font-bold text-[#23221f]">
                   Coût total stock
                 </span>
-                <span className="bia-num text-xl text-[#8a5c16]">
+                <span className="text-xl font-extrabold text-[#9a5b13] tabular-nums">
                   {formatFCFA(total, 'FCFA')}
                 </span>
               </div>
 
               {error && (
-                <p className="px-2 text-sm font-bold text-[#b93815]" role="alert">
+                <p className="text-sm font-semibold text-[#b42318]" role="alert">
                   {error}
                 </p>
               )}
 
               <button
                 type="submit"
-                className="flex min-h-[52px] w-full items-center justify-center rounded-full bg-[#3d7a3e] text-base font-extrabold text-white active:scale-[0.98]"
+                className="flex min-h-[50px] w-full items-center justify-center rounded-lg bg-[#3D7A3E] text-sm font-bold text-[#f6f5f1] transition hover:bg-[#316432] active:scale-[0.99]"
               >
                 Ajouter au stock
               </button>

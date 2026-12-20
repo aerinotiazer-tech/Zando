@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Crown,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   LogOut,
   RotateCcw,
@@ -12,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AuthUserProfile, ShopSettings } from '@/types/shop';
+import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -100,40 +103,43 @@ export function SettingsModal({
               exit={{ y: 40, opacity: 0 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="max-h-[90vh] w-full max-w-[480px] overflow-y-auto rounded-t-2xl border border-[#171614]/10 bg-[#faf8f5] p-6 pb-8 shadow-xl sm:rounded-2xl"
+              className="max-h-[90vh] w-full max-w-[480px] overflow-y-auto rounded-t-xl border border-[#23221f]/10 bg-[#f7f6f3] p-6 pb-8 shadow-xl sm:rounded-xl"
             >
               <div className="flex items-center justify-between">
-                <div>
-                  <h2
-                    id="settings-title"
-                    className="text-xl font-extrabold tracking-[-0.02em] text-[#171614]"
-                  >
-                    Compte &amp; Paramètres
-                  </h2>
-                  {user && (
-                    <p className="text-xs font-medium text-[#5c5953]">
-                      {user.email}
-                    </p>
-                  )}
+                <div className="flex items-center gap-2.5">
+                  <BrandLogo size={28} />
+                  <div>
+                    <h2
+                      id="settings-title"
+                      className="text-lg font-extrabold tracking-[-0.02em] text-[#23221f]"
+                    >
+                      Compte &amp; Paramètres
+                    </h2>
+                    {user && (
+                      <p className="text-xs font-medium text-[#6b6963]">
+                        {user.email}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Fermer les paramètres"
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#171614]/10 bg-white text-[#171614] transition hover:bg-[#f2efe9]"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23221f]/10 bg-white text-[#23221f] transition hover:bg-[#f2efe9]"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
               {/* Plan Card */}
-              <div className="bia-card bia-card-chartreuse mt-4 flex items-center justify-between gap-3 p-4">
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#3D7A3E]/20 bg-[#eef4ed] p-4">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-[#1b4d32]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-[#3D7A3E]">
                     <Crown className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-[#171614]">
+                    <p className="text-sm font-bold text-[#23221f]">
                       Plan {settings.plan === 'pro' ? 'Pro' : 'Gratuit'}
                     </p>
                     <p className="text-xs font-medium text-[#5c5953]">
@@ -147,7 +153,7 @@ export function SettingsModal({
                     onClose();
                     onOpenShopSwitcher();
                   }}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#1b4d32]/20 bg-white px-3 text-xs font-semibold text-[#1b4d32] transition hover:bg-[#f7faf6]"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#3D7A3E]/20 bg-white px-3 text-xs font-semibold text-[#3D7A3E] transition hover:bg-[#f7faf6]"
                 >
                   <Store className="h-3.5 w-3.5" />
                   <span>Boutiques</span>
@@ -156,9 +162,9 @@ export function SettingsModal({
 
               <form
                 onSubmit={handleSave}
-                className="bia-card mt-4 space-y-3 bg-white p-4"
+                className="mt-4 space-y-3 rounded-xl border border-[#23221f]/10 bg-white p-4"
               >
-                <p className="text-sm font-bold text-[#171614]">
+                <p className="text-sm font-bold text-[#23221f]">
                   Informations de la boutique
                 </p>
                 <div>
@@ -173,7 +179,7 @@ export function SettingsModal({
                     type="text"
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
-                    className="min-h-[44px] w-full rounded-lg border border-[#171614]/15 px-3.5 text-sm text-[#171614] focus:border-[#171614] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 px-3.5 text-sm text-[#23221f] focus:border-[#23221f] focus:outline-none"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -189,7 +195,7 @@ export function SettingsModal({
                       type="text"
                       value={cityInput}
                       onChange={(e) => setCityInput(e.target.value)}
-                      className="min-h-[44px] w-full rounded-lg border border-[#171614]/15 px-3.5 text-sm text-[#171614] focus:border-[#171614] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 px-3.5 text-sm text-[#23221f] focus:border-[#23221f] focus:outline-none"
                     />
                   </div>
                   <div>
@@ -205,18 +211,18 @@ export function SettingsModal({
                       value={phoneInput}
                       onChange={(e) => setPhoneInput(e.target.value)}
                       placeholder="+227..."
-                      className="min-h-[44px] w-full rounded-lg border border-[#171614]/15 px-3.5 text-sm text-[#171614] focus:border-[#171614] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 px-3.5 text-sm text-[#23221f] focus:border-[#23221f] focus:outline-none"
                     />
                   </div>
                 </div>
                 <button
                   type="submit"
-                  className="min-h-[44px] w-full rounded-lg bg-[#171614] text-sm font-semibold text-[#faf8f5] transition hover:bg-black"
+                  className="min-h-[44px] w-full rounded-lg bg-[#23221f] text-sm font-semibold text-[#f7f6f3] transition hover:bg-black"
                 >
                   Enregistrer
                 </button>
                 {savedMsg && (
-                  <p className="text-center text-sm font-semibold text-[#1b4d32]">
+                  <p className="text-center text-sm font-semibold text-[#3D7A3E]">
                     {savedMsg}
                   </p>
                 )}
@@ -225,21 +231,30 @@ export function SettingsModal({
               <div className="mt-4 space-y-2.5">
                 <PWAInstallButton />
 
+                <Link
+                  to="/installer"
+                  onClick={onClose}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#3D7A3E]/25 bg-[#eef4ed] px-4 text-xs font-semibold text-[#3D7A3E] transition hover:bg-[#e1ede0]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Ouvrir le lien direct d&apos;installation PWA</span>
+                </Link>
+
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={onExportCsv}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#171614]/12 bg-white px-3 text-sm font-semibold text-[#171614] transition hover:bg-[#f2efe9]"
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#23221f]/12 bg-white px-3 text-sm font-semibold text-[#23221f] transition hover:bg-[#f2efe9]"
                   >
-                    <FileSpreadsheet className="h-4 w-4 text-[#1b4d32]" />
+                    <FileSpreadsheet className="h-4 w-4 text-[#3D7A3E]" />
                     <span>Ventes CSV</span>
                   </button>
                   <button
                     type="button"
                     onClick={onExportData}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#171614]/12 bg-white px-3 text-sm font-semibold text-[#171614] transition hover:bg-[#f2efe9]"
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#23221f]/12 bg-white px-3 text-sm font-semibold text-[#23221f] transition hover:bg-[#f2efe9]"
                   >
-                    <Download className="h-4 w-4 text-[#1b4d32]" />
+                    <Download className="h-4 w-4 text-[#3D7A3E]" />
                     <span>Sauvegarde JSON</span>
                   </button>
                 </div>
@@ -251,7 +266,7 @@ export function SettingsModal({
                       onSignOut();
                       onClose();
                     }}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#171614]/12 bg-white px-5 text-sm font-semibold text-[#171614] transition hover:bg-[#f2efe9]"
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#23221f]/12 bg-white px-5 text-sm font-semibold text-[#23221f] transition hover:bg-[#f2efe9]"
                   >
                     <LogOut className="h-4 w-4 text-[#5c5953]" />
                     <span>Se déconnecter</span>

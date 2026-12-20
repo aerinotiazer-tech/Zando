@@ -71,7 +71,7 @@ export function ExpenseModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="expense-modal-title"
@@ -83,12 +83,12 @@ export function ExpenseModal({
             exit={{ y: 32, opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] rounded-t-[26px] border border-white/90 bg-[#f0f0f0] p-5 pb-7 shadow-xl sm:rounded-[26px]"
+            className="w-full max-w-[440px] rounded-t-xl border border-[#23221f]/10 bg-[#f7f6f3] p-5 pb-7 shadow-xl sm:rounded-xl sm:p-6"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <h2
                 id="expense-modal-title"
-                className="text-xl font-extrabold text-[#141414]"
+                className="text-xl font-extrabold tracking-[-0.02em] text-[#23221f]"
               >
                 Ajouter une dépense
               </h2>
@@ -96,80 +96,82 @@ export function ExpenseModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#141414]"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23221f]/10 bg-white text-[#23221f] transition hover:bg-[#efede6]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-              <div>
-                <span className="mb-1.5 block text-sm font-bold text-[#141414]/80">
-                  Catégorie
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCategory(cat.id)}
-                      className={`min-h-[42px] rounded-full px-3.5 text-sm font-bold transition ${
-                        category === cat.id
-                          ? 'bg-[#3d7a3e] text-white'
-                          : 'bg-white text-[#141414]'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
+              <div className="space-y-3 rounded-xl border border-[#23221f]/10 bg-white p-4">
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-[#23221f]/70">
+                    Catégorie
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategory(cat.id)}
+                        className={`min-h-[38px] rounded-lg border px-3 text-xs font-bold transition ${
+                          category === cat.id
+                            ? 'border-[#3D7A3E] bg-[#3D7A3E] text-[#f6f5f1]'
+                            : 'border-[#23221f]/12 bg-[#f7f6f3] text-[#23221f] hover:bg-[#efede6]'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="exp-label"
+                    className="mb-1 block text-xs font-semibold text-[#23221f]/70"
+                  >
+                    Libellé
+                  </label>
+                  <input
+                    id="exp-label"
+                    type="text"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="Ex : Électricité Nigelec, Taxi..."
+                    className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="exp-amount"
+                    className="mb-1 block text-xs font-semibold text-[#23221f]/70"
+                  >
+                    Montant (FCFA)
+                  </label>
+                  <input
+                    id="exp-amount"
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="2500"
+                    className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] px-3.5 text-sm font-extrabold text-[#23221f] tabular-nums focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
+                  />
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="exp-label"
-                  className="mb-1 block text-sm font-bold text-[#141414]/80"
-                >
-                  Libellé
-                </label>
-                <input
-                  id="exp-label"
-                  type="text"
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="Ex : Électricité Nigelec, Taxi..."
-                  className="min-h-[48px] w-full rounded-full border border-white bg-white px-4 text-base focus:border-[#3d7a3e] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="exp-amount"
-                  className="mb-1 block text-sm font-bold text-[#141414]/80"
-                >
-                  Montant (FCFA)
-                </label>
-                <input
-                  id="exp-amount"
-                  type="number"
-                  min={1}
-                  inputMode="numeric"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="2500"
-                  className="min-h-[48px] w-full rounded-full border border-white bg-white px-4 text-base font-extrabold tabular-nums focus:border-[#3d7a3e] focus:outline-none"
-                />
-              </div>
-
               {error && (
-                <p className="px-2 text-sm font-bold text-[#b93815]" role="alert">
+                <p className="text-sm font-semibold text-[#b42318]" role="alert">
                   {error}
                 </p>
               )}
 
               <button
                 type="submit"
-                className="flex min-h-[52px] w-full items-center justify-center rounded-full bg-[#3d7a3e] text-base font-extrabold text-white active:scale-[0.98]"
+                className="flex min-h-[50px] w-full items-center justify-center rounded-lg bg-[#3D7A3E] text-sm font-bold text-[#f6f5f1] transition hover:bg-[#316432] active:scale-[0.99]"
               >
                 Enregistrer la dépense
               </button>

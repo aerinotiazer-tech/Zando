@@ -6,39 +6,61 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#171614" />
+    <meta name="theme-color" content="#3D7A3E" />
     <meta
       name="description"
-      content="Tenez votre boutique en une phrase : produits, ventes, crédits clients, dépenses et stock en FCFA. Français, haoussa et zarma."
+      content="Parlez, l’IA range votre boutique. Produits, ventes, crédits clients, dépenses et stock en FCFA. Français, haoussa et zarma."
     />
+    <link rel="canonical" href="https://zando.rachid-rad-c17.workers.dev/" />
+
+    <meta property="og:site_name" content="Zando" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://zando.rachid-rad-c17.workers.dev/" />
     <meta
       property="og:title"
-      content="Zando — Cahier de boutique vocal en FCFA"
+      content="Zando — Parlez, l’IA range votre boutique."
     />
     <meta
       property="og:description"
       content="Le cahier de boutique qui s’écrit en une phrase. Produits, ventes, dettes et stock en FCFA."
     />
-    <meta property="og:type" content="website" />
+    <meta
+      property="og:image"
+      content="https://zando.rachid-rad-c17.workers.dev/og-image.png"
+    />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Zando — Parlez, l’IA range votre boutique."
+    />
     <meta property="og:locale" content="fr_FR" />
+
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="Zando — Cahier de boutique vocal en FCFA"
+      content="Zando — Parlez, l’IA range votre boutique."
     />
     <meta
       name="twitter:description"
       content="Le cahier de boutique qui s’écrit en une phrase. Produits, ventes, dettes et stock en FCFA."
     />
+    <meta
+      name="twitter:image"
+      content="https://zando.rachid-rad-c17.workers.dev/og-image.png"
+    />
+
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Zando" />
     <title>Zando — Cahier de boutique vocal en FCFA</title>
 
-    <link rel="icon" type="image/jpeg" href="/images/zando-icon.jpg" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icone-app-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icone-app-512.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icone-180.png" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -48,7 +70,33 @@
     />
   </head>
   <body class="font-sans antialiased bg-[#faf8f5] text-[#171614] overflow-x-hidden">
-    <div id="root"></div>
+    <div id="root">
+      <div
+        style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#E2EBC9;color:#142019;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;text-align:center;padding:24px;"
+      >
+        <img
+          src="/logo-512.png"
+          alt="Zando"
+          width="72"
+          height="72"
+          style="width:72px;height:72px;object-fit:contain;"
+        />
+        <p style="margin:0;font-size:15px;font-weight:700;letter-spacing:-0.01em;">
+          Chargement…
+        </p>
+      </div>
+    </div>
+    <noscript>
+      <div
+        style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#E2EBC9;color:#142019;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px;"
+      >
+        <img src="/logo-512.png" alt="Zando" width="72" height="72" />
+        <h1 style="margin:0;font-size:20px;font-weight:800;">Zando</h1>
+        <p style="margin:0;max-width:320px;font-size:14px;line-height:1.5;">
+          Activez JavaScript dans votre navigateur pour utiliser votre cahier de boutique Zando.
+        </p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

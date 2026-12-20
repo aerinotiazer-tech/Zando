@@ -148,18 +148,26 @@ export function HistoryView({
 
   return (
     <div className="space-y-4">
-      <section className="bia-card bia-card-grey bia-enter p-5">
-        <h2 className="text-xl font-extrabold text-[#141414]">Historique</h2>
-        <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1">
+      <section className="rounded-xl border border-[#23221f]/10 bg-white p-5 sm:p-6">
+        <h2 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#23221f]">
+          Historique des opérations
+        </h2>
+        <div
+          role="tablist"
+          aria-label="Filtrer l'historique"
+          className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-0.5"
+        >
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={filter === tab.id}
               onClick={() => setFilter(tab.id)}
-              className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-full px-4 text-sm font-bold transition ${
+              className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-lg border px-3.5 text-[13px] font-semibold transition ${
                 filter === tab.id
-                  ? 'bg-[#3d7a3e] text-white'
-                  : 'bg-white/85 text-[#141414]'
+                  ? 'border-[#171614] bg-[#171614] text-white'
+                  : 'border-[#23221f]/10 bg-[#f7f6f3] text-[#23221f]/75 hover:bg-[#efede6]'
               }`}
             >
               {tab.label}
@@ -169,54 +177,53 @@ export function HistoryView({
       </section>
 
       {grouped.length === 0 ? (
-        <section className="bia-card bia-card-grey p-6 text-center">
-          <p className="text-base font-medium text-[#141414]/70">
+        <section className="rounded-xl border border-[#23221f]/10 bg-white p-8 text-center">
+          <p className="text-sm font-medium text-[#23221f]/65">
             Aucune opération à afficher.
           </p>
         </section>
       ) : (
-        grouped.map(([dateKey, items], idx) => (
+        grouped.map(([dateKey, items]) => (
           <section
             key={dateKey}
-            className="bia-card bia-card-grey bia-enter p-5"
-            style={{ animationDelay: `${0.05 * idx}s` }}
+            className="rounded-xl border border-[#23221f]/10 bg-white p-5 sm:p-6"
           >
-            <h3 className="text-base font-extrabold text-[#141414]/80">
+            <h3 className="border-b border-[#23221f]/[0.08] pb-2.5 text-[13.5px] font-bold uppercase tracking-[0.03em] text-[#23221f]/60">
               {formatFrenchDayHeading(dateKey)}
             </h3>
-            <ul className="mt-3 divide-y divide-[#141414]/8">
+            <ul className="mt-2 divide-y divide-[#23221f]/[0.07]">
               {items.map((item) => (
                 <li
                   key={`${item.kind}-${item.id}`}
-                  className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                  className="flex items-center justify-between gap-3 py-3 first:pt-2 last:pb-0"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
                         item.kind === 'sale'
-                          ? 'bg-[#e2ebc9] text-[#3d7a3e]'
+                          ? 'bg-[#eef4ed] text-[#3D7A3E]'
                           : item.kind === 'debt'
-                          ? 'bg-[#f9d9e9] text-[#9c3667]'
+                          ? 'bg-[#fdf4f3] text-[#b42318]'
                           : item.kind === 'expense'
-                          ? 'bg-[#fbe3d8] text-[#b93815]'
-                          : 'bg-[#f9f1e8] text-[#8a5c16]'
+                          ? 'bg-[#fdf4f3] text-[#b42318]'
+                          : 'bg-[#faf6ee] text-[#9a5b13]'
                       }`}
                     >
                       {item.kind === 'sale' ? (
-                        <ArrowDownLeft className="h-5 w-5" />
+                        <ArrowDownLeft className="h-4 w-4" />
                       ) : item.kind === 'debt' ? (
-                        <Clock className="h-5 w-5" />
+                        <Clock className="h-4 w-4" />
                       ) : item.kind === 'expense' ? (
-                        <Receipt className="h-5 w-5" />
+                        <Receipt className="h-4 w-4" />
                       ) : (
-                        <ArrowUpRight className="h-5 w-5" />
+                        <ArrowUpRight className="h-4 w-4" />
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-base font-bold text-[#141414]">
+                      <p className="truncate text-[14.5px] font-semibold text-[#23221f]">
                         {item.title}
                       </p>
-                      <p className="truncate text-sm text-[#141414]/65">
+                      <p className="truncate text-[12px] text-[#23221f]/58">
                         {item.subtitle} · {formatFrenchTime(item.date)}
                       </p>
                     </div>
@@ -224,26 +231,28 @@ export function HistoryView({
 
                   <div className="flex shrink-0 items-center gap-2">
                     <span
-                      className={`bia-num text-base ${
+                      className={`text-[14.5px] font-bold tabular-nums ${
                         item.kind === 'expense'
-                          ? 'text-[#b93815]'
+                          ? 'text-[#b42318]'
                           : item.kind === 'purchase'
-                          ? 'text-[#8a5c16]'
+                          ? 'text-[#9a5b13]'
                           : item.kind === 'debt' && !item.paid
-                          ? 'text-[#9c3667]'
-                          : 'text-[#3d7a3e]'
+                          ? 'text-[#b42318]'
+                          : 'text-[#3D7A3E]'
                       }`}
                     >
-                      {item.kind === 'purchase' || item.kind === 'expense' ? '-' : '+'}
+                      {item.kind === 'purchase' || item.kind === 'expense'
+                        ? '-'
+                        : '+'}
                       {formatFCFA(item.amount, 'F')}
                     </span>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(item)}
                       aria-label={`Supprimer ${item.title}`}
-                      className="flex h-10 w-10 items-center justify-center rounded-full text-[#141414]/45 hover:bg-white/80 hover:text-[#b93815]"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[#23221f]/40 transition hover:bg-[#fdf4f3] hover:text-[#b42318]"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </li>

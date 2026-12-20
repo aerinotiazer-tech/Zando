@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X } from 'lucide-react';
+import { Download, Menu, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
 const NAV_LINKS = [
   { href: '/?home=1', match: '/', label: 'Accueil' },
   { href: '/comment-ca-marche', match: '/comment-ca-marche', label: 'Fonctionnement' },
   { href: '/tarifs', match: '/tarifs', label: 'Tarifs' },
+  { href: '/installer', match: '/installer', label: 'Installer' },
 ];
 
 export function MarketingHeader() {
@@ -16,19 +17,19 @@ export function MarketingHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#171614]/[0.08] bg-[#faf8f5]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-[66px] w-full max-w-[1200px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-[#37352f]/10 bg-white/90 backdrop-blur-md">
+      <div className="mx-auto flex h-[62px] w-full max-w-[1160px] items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
         <Link
           to="/?home=1"
-          className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap text-[17.5px] font-extrabold tracking-[-0.03em] text-[#171614]"
+          className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap text-[17px] font-extrabold tracking-[-0.025em] text-[#23221f]"
         >
-          <BrandLogo size={30} />
+          <BrandLogo size={28} />
           <span>Zando</span>
         </Link>
 
         <nav
           aria-label="Navigation principale"
-          className="hidden items-center gap-7 md:flex"
+          className="hidden items-center gap-1 md:flex"
         >
           {NAV_LINKS.map((link) => {
             const active = pathname === link.match;
@@ -36,10 +37,10 @@ export function MarketingHeader() {
               <Link
                 key={link.href}
                 to={link.href}
-                className={`whitespace-nowrap shrink-0 text-[14px] transition-colors ${
+                className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-[13.5px] transition-colors ${
                   active
-                    ? 'font-semibold text-[#171614]'
-                    : 'font-medium text-[#5c5953] hover:text-[#171614]'
+                    ? 'bg-[#f7f6f3] font-semibold text-[#23221f]'
+                    : 'font-medium text-[#6b6963] hover:bg-[#f7f6f3] hover:text-[#23221f]'
                 }`}
               >
                 {link.label}
@@ -48,16 +49,16 @@ export function MarketingHeader() {
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           <Link
             to="/connexion"
-            className="hidden min-h-[38px] items-center justify-center whitespace-nowrap rounded-lg px-3.5 text-[13.5px] font-medium text-[#5c5953] transition hover:text-[#171614] md:inline-flex"
+            className="hidden min-h-[36px] items-center justify-center whitespace-nowrap rounded-lg px-3 text-[13.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f] md:inline-flex"
           >
             Connexion
           </Link>
           <Link
             to="/app"
-            className="hidden min-h-[38px] items-center justify-center whitespace-nowrap rounded-lg bg-[#171614] px-4 text-[13.5px] font-semibold text-[#faf8f5] transition hover:bg-black md:inline-flex"
+            className="hidden min-h-[36px] items-center justify-center whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3.5 text-[13.5px] font-semibold text-white transition hover:bg-[#316432] md:inline-flex"
           >
             Ouvrir Zando
           </Link>
@@ -65,37 +66,45 @@ export function MarketingHeader() {
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={menuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#171614]/12 bg-white text-[#171614] md:hidden"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#37352f]/12 bg-white text-[#23221f] md:hidden"
           >
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {menuOpen ? <X className="h-4.5 w-4.5" /> : <Menu className="h-4.5 w-4.5" />}
           </button>
         </div>
       </div>
 
       {menuOpen && (
-        <div className="border-t border-[#171614]/[0.08] bg-white px-5 py-4 md:hidden">
-          <nav className="flex flex-col gap-3">
-            {NAV_LINKS.map((link) => (
-              <Link
-                key={link.href}
-                to={link.href}
-                onClick={() => setMenuOpen(false)}
-                className="py-1.5 text-[15px] font-medium text-[#171614]"
-              >
-                {link.label}
-              </Link>
-            ))}
+        <div className="border-t border-[#37352f]/10 bg-white px-4 py-3 md:hidden">
+          <nav className="flex flex-col gap-1">
+            {NAV_LINKS.map((link) => {
+              const active = pathname === link.match;
+              return (
+                <Link
+                  key={link.href}
+                  to={link.href}
+                  onClick={() => setMenuOpen(false)}
+                  className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-[14.5px] font-medium ${
+                    active ? 'bg-[#f7f6f3] font-semibold text-[#23221f]' : 'text-[#23221f] hover:bg-[#f7f6f3]'
+                  }`}
+                >
+                  {link.match === '/installer' && (
+                    <Download className="h-4 w-4 text-[#3D7A3E]" />
+                  )}
+                  <span>{link.label}</span>
+                </Link>
+              );
+            })}
             <Link
               to="/connexion"
               onClick={() => setMenuOpen(false)}
-              className="py-1.5 text-[15px] font-medium text-[#5c5953]"
+              className="rounded-lg px-3 py-2.5 text-[14.5px] font-medium text-[#6b6963] hover:bg-[#f7f6f3]"
             >
               Connexion
             </Link>
             <Link
               to="/app"
               onClick={() => setMenuOpen(false)}
-              className="mt-1 inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#171614] px-5 text-sm font-semibold text-[#faf8f5]"
+              className="mt-1.5 inline-flex min-h-[42px] items-center justify-center rounded-lg bg-[#3D7A3E] px-5 text-sm font-semibold text-white"
             >
               Ouvrir Zando
             </Link>

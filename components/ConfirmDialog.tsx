@@ -32,7 +32,7 @@ export function ConfirmDialog({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-dialog-title"
@@ -44,12 +44,12 @@ export function ConfirmDialog({
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="bia-card w-full max-w-[380px] bg-white p-6"
+            className="w-full max-w-[380px] rounded-xl border border-[#23221f]/10 bg-[#f7f6f3] p-6 shadow-xl"
           >
             <div className="flex items-start justify-between gap-3">
               <h2
                 id="confirm-dialog-title"
-                className="text-lg font-extrabold text-[#141414]"
+                className="text-lg font-extrabold tracking-[-0.015em] text-[#23221f]"
               >
                 {title}
               </h2>
@@ -57,29 +57,29 @@ export function ConfirmDialog({
                 type="button"
                 onClick={onCancel}
                 aria-label="Fermer"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[#141414]/60 hover:bg-black/5"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#23221f]/10 bg-white text-[#23221f] hover:bg-[#efede6]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="mt-2 text-base font-normal leading-relaxed text-[#141414]/75">
+            <p className="mt-2 text-sm leading-relaxed text-[#23221f]/70">
               {description}
             </p>
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-6 flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={onCancel}
-                className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-[#f0f0f0] px-4 text-base font-semibold text-[#141414] transition active:scale-[0.98]"
+                className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-[#23221f]/12 bg-white px-4 text-sm font-semibold text-[#23221f] transition hover:bg-[#efede6]"
               >
                 {cancelLabel}
               </button>
               <button
                 type="button"
                 onClick={onConfirm}
-                className={`flex min-h-[48px] flex-1 items-center justify-center rounded-full px-4 text-base font-bold text-white transition active:scale-[0.98] ${
+                className={`flex min-h-[44px] flex-1 items-center justify-center rounded-lg px-4 text-sm font-bold text-white transition ${
                   danger
-                    ? 'bg-[#c94a2b] hover:bg-[#b53e22]'
-                    : 'bg-[#3d7a3e] hover:bg-[#326633]'
+                    ? 'bg-[#b42318] hover:bg-[#961c13]'
+                    : 'bg-[#3D7A3E] hover:bg-[#316432]'
                 }`}
               >
                 {confirmLabel}

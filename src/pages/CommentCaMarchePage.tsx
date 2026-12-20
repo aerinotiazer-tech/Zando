@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { motion } from 'motion/react';
+import { ArrowRight, Download } from 'lucide-react';
+import { BrandLogo } from '@/components/BrandLogo';
 import { MarketingHeader } from '@/components/MarketingHeader';
 import { MarketingFooter } from '@/components/MarketingFooter';
 
@@ -38,34 +40,39 @@ const EXAMPLES = [
 
 export function CommentCaMarchePage() {
   return (
-    <div className="flex min-h-screen flex-col bg-[#faf8f5] text-[#171614]">
+    <div className="flex min-h-screen flex-col bg-[#f7f6f3] text-[#23221f]">
       <MarketingHeader />
 
-      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-20 pt-8 sm:px-6 lg:px-8">
-        <div className="relative border border-[#171614]/[0.1] bg-white">
-          <span className="zando-crosshair pointer-events-none absolute left-0 top-0" />
-          <span className="zando-crosshair pointer-events-none absolute right-0 top-0" />
-
-          <section className="grid border-b border-[#171614]/[0.1] lg:grid-cols-12">
-            <div className="flex flex-col justify-center p-7 sm:p-10 lg:col-span-6 lg:border-r lg:border-[#171614]/[0.1] lg:p-12">
-              <p className="font-mono text-[12px] text-[#5c5953]">
-                Fonctionnement en 3 temps
-              </p>
-              <h1 className="mt-4 text-[34px] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#171614] sm:text-[44px] [text-wrap:balance]">
+      <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-6"
+        >
+          <section className="zando-surface grid overflow-hidden lg:grid-cols-12">
+            <div className="flex flex-col justify-center p-7 sm:p-10 lg:col-span-6 lg:border-r lg:border-[#37352f]/10">
+              <div className="flex items-center gap-2.5">
+                <BrandLogo size={26} />
+                <p className="font-mono text-[12px] text-[#6b6963]">
+                  Fonctionnement en 3 temps
+                </p>
+              </div>
+              <h1 className="mt-4 text-[32px] font-extrabold leading-[1.08] tracking-[-0.032em] text-[#23221f] sm:text-[40px] [text-wrap:balance]">
                 Trois gestes pour tenir sa boutique{' '}
-                <span className="font-serif font-medium italic text-[#1b4d32]">
+                <span className="font-serif font-medium italic text-[#3D7A3E]">
                   sans cahier
                 </span>
                 .
               </h1>
-              <p className="mt-4 text-[16px] leading-relaxed text-[#5c5953]">
+              <p className="mt-3.5 text-[15.5px] leading-relaxed text-[#6b6963]">
                 Zando fonctionne par la voix ou par message court. Rien
                 n&apos;est modifié dans vos comptes avant que vous validiez la
                 proposition affichée à l&apos;écran.
               </p>
             </div>
-            <div className="bg-[#faf8f5] p-5 sm:p-7 lg:col-span-6">
-              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#171614]/[0.1] bg-[#e9e4db]">
+            <div className="bg-[#f7f6f3] p-5 sm:p-6 lg:col-span-6">
+              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#37352f]/10 bg-[#e9e4db]">
                 <img
                   src="/images/zando-shop-shelves.jpg"
                   alt="Rayons de boutique organisés"
@@ -76,69 +83,57 @@ export function CommentCaMarchePage() {
             </div>
           </section>
 
-          <section className="relative grid divide-y divide-[#171614]/[0.1] border-b border-[#171614]/[0.1] md:grid-cols-3 md:divide-x md:divide-y-0">
-            <span className="zando-crosshair pointer-events-none absolute left-0 top-0" />
-            <span className="zando-crosshair pointer-events-none absolute right-0 top-0" />
-
-            <div className="p-7 sm:p-9">
-              <span className="font-mono text-[12px] font-semibold text-[#1b4d32]">
-                01.
-              </span>
-              <h2 className="mt-2.5 text-[19px] font-bold tracking-[-0.02em] text-[#171614]">
-                Parlez ou écrivez
-              </h2>
-              <p className="mt-2 text-[14.5px] leading-relaxed text-[#5c5953]">
-                Dictez vos ventes, nouveaux produits, dettes ou dépenses en
-                français simple, avec des mots haoussa ou zarma.
-              </p>
-            </div>
-
-            <div className="p-7 sm:p-9">
-              <span className="font-mono text-[12px] font-semibold text-[#1b4d32]">
-                02.
-              </span>
-              <h2 className="mt-2.5 text-[19px] font-bold tracking-[-0.02em] text-[#171614]">
-                Vérifiez avant de valider
-              </h2>
-              <p className="mt-2 text-[14.5px] leading-relaxed text-[#5c5953]">
-                Zando affiche une fiche claire avec quantités, prix et client.
-                Corrigez n&apos;importe quelle ligne avant d&apos;enregistrer.
-              </p>
-            </div>
-
-            <div className="p-7 sm:p-9">
-              <span className="font-mono text-[12px] font-semibold text-[#1b4d32]">
-                03.
-              </span>
-              <h2 className="mt-2.5 text-[19px] font-bold tracking-[-0.02em] text-[#171614]">
-                Suivez votre bénéfice net
-              </h2>
-              <p className="mt-2 text-[14.5px] leading-relaxed text-[#5c5953]">
-                Le tableau de bord réunit ventes du jour, dettes ouvertes, stock
-                bas et bénéfice réel (marge moins dépenses).
-              </p>
-            </div>
+          <section className="grid gap-4 md:grid-cols-3">
+            {[
+              {
+                num: '01',
+                title: 'Parlez ou écrivez',
+                desc: 'Dictez vos ventes, nouveaux produits, dettes ou dépenses en français simple, avec des mots haoussa ou zarma.',
+              },
+              {
+                num: '02',
+                title: 'Vérifiez avant de valider',
+                desc: 'Zando affiche une fiche claire avec quantités, prix et client. Corrigez n’importe quelle ligne avant d’enregistrer.',
+              },
+              {
+                num: '03',
+                title: 'Suivez votre bénéfice net',
+                desc: 'Le tableau de bord réunit ventes du jour, dettes ouvertes, stock bas et bénéfice réel (marge moins dépenses).',
+              },
+            ].map((step) => (
+              <div key={step.num} className="zando-surface p-6">
+                <span className="inline-flex rounded-md bg-[#eef4ed] px-2 py-0.5 font-mono text-[12px] font-semibold text-[#3D7A3E]">
+                  {step.num}
+                </span>
+                <h2 className="mt-3 text-[17.5px] font-bold tracking-[-0.015em] text-[#23221f]">
+                  {step.title}
+                </h2>
+                <p className="mt-1.5 text-[14px] leading-relaxed text-[#6b6963]">
+                  {step.desc}
+                </p>
+              </div>
+            ))}
           </section>
 
-          <section className="border-b border-[#171614]/[0.1]">
-            <div className="border-b border-[#171614]/[0.1] bg-[#faf8f5] px-7 py-6 sm:px-10">
-              <h2 className="text-[22px] font-bold tracking-[-0.025em] text-[#171614]">
+          <section className="zando-surface overflow-hidden">
+            <div className="border-b border-[#37352f]/10 bg-[#f7f6f3] px-6 py-4">
+              <h2 className="text-[16px] font-bold tracking-[-0.015em] text-[#23221f]">
                 Exemples de phrases comprises
               </h2>
             </div>
-            <div className="divide-y divide-[#171614]/[0.07] px-7 sm:px-10">
+            <div className="divide-y divide-[#37352f]/[0.08] px-6">
               {EXAMPLES.map((ex) => (
                 <div
                   key={ex.category}
-                  className="grid gap-2.5 py-5 md:grid-cols-[170px_1fr_290px] md:items-baseline"
+                  className="grid gap-2 py-4 md:grid-cols-[160px_1fr_280px] md:items-baseline"
                 >
-                  <span className="font-mono text-[12.5px] font-semibold text-[#1b4d32]">
+                  <span className="font-mono text-[12px] font-semibold text-[#3D7A3E]">
                     {ex.category}
                   </span>
-                  <p className="text-[15px] font-semibold text-[#171614]">
+                  <p className="text-[14.5px] font-semibold text-[#23221f]">
                     {ex.phrase}
                   </p>
-                  <p className="text-[13.5px] leading-snug text-[#5c5953]">
+                  <p className="text-[13px] leading-snug text-[#6b6963]">
                     {ex.result}
                   </p>
                 </div>
@@ -146,24 +141,23 @@ export function CommentCaMarchePage() {
             </div>
           </section>
 
-          <div className="relative flex flex-wrap gap-3 px-7 py-8 sm:px-10">
-            <span className="zando-crosshair pointer-events-none absolute bottom-0 left-0" />
-            <span className="zando-crosshair pointer-events-none absolute bottom-0 right-0" />
+          <div className="flex flex-wrap gap-2.5">
             <Link
               to="/connexion"
-              className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#171614] px-5 text-[14px] font-semibold text-[#faf8f5] transition hover:bg-black"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#3D7A3E] px-5 text-[14px] font-semibold text-white transition hover:bg-[#316432]"
             >
               <span>Créer ma boutique</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              to="/app"
-              className="inline-flex min-h-[46px] items-center rounded-lg border border-[#171614]/14 bg-[#faf8f5] px-5 text-[14px] font-semibold text-[#171614] transition hover:bg-[#f1ede6]"
+              to="/installer"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#37352f]/12 bg-white px-5 text-[14px] font-semibold text-[#23221f] transition hover:bg-[#efefed]"
             >
-              Ouvrir Zando
+              <Download className="h-4 w-4 text-[#3D7A3E]" />
+              <span>Installer l&apos;application</span>
             </Link>
           </div>
-        </div>
+        </motion.div>
       </main>
 
       <MarketingFooter />

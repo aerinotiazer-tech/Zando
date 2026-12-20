@@ -1,5 +1,10 @@
 import { useEffect } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import {
+  markPWANeedRefresh,
+  markPWAOfflineReady,
+  setPWAUpdateHandler,
+} from '@/hooks/usePWAInstall';
 
 export function ServiceWorkerRegistrar() {
   useEffect(() => {
@@ -35,9 +40,20 @@ export function ServiceWorkerRegistrar() {
       return;
     }
 
-    registerSW({
+    const updateSW = registerSW({
       immediate: true,
+      onNeedRefresh() {
+        markPWANeedRefresh(true);
+      },
+      onOfflineReady() {
+        markPWAOfflineReady(true);
+      },
+      onRegisteredSW(_swUrl, registration) {
+        setPWAUpdateHandler(updateSW, registration);
+      },
     });
+
+    setPWAUpdateHandler(updateSW);
   }, []);
 
   return null;

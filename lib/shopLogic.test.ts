@@ -15,6 +15,9 @@ import {
   computeTopProducts,
   computeTodayCashIn,
   exportSalesToCsv,
+  allocateCartSaleItems,
+  computeRestockPlan,
+  detectRelevantDataCard,
 } from './shopLogic';
 import type { Debt, DebtPayment, Expense, Product, Sale } from '../types/shop';
 
@@ -236,4 +239,75 @@ test('exportSalesToCsv generates UTF-8 BOM semicolon CSV safely', () => {
   assert.ok(csv.startsWith('\uFEFFDate;Produit;'));
   assert.ok(csv.includes('"Riz ""spécial"""'));
   assert.ok(csv.includes(';Payé;Moussa;manual'));
+});
+
+test('allocateCartSaleItems computes multi-item totals and exact partial payment allocation', () => {
+  const full = allocateCartSaleItems(
+    [
+      { productName: 'Riz', quantity: 2, unitPrice: 15000 },
+      { productName: 'Huile', quantity: 3, unitPrice: 1400 },
+    ],
+    'paid'
+  );
+  assert.equal(full.grandTotal, 34200);
+  assert.equal(full.paidTotal, 34200);
+  assert.equal(full.remainingTotal, 0);
+  assert.equal(full.lines.every((l) => l.paid), true);
+
+  const partial = allocateCartSaleItems(
+    [
+      { productName: 'Riz', quantity: 1, unitPrice: 15000 },
+      { productName: 'Huile', quantity: 1, unitPrice: 5000 },
+      { productName: 'Sucre', quantity: 1, unitPrice: 3000 },
+    ],
+    'partial',
+    10000
+  );
+  assert.equal(partial.grandTotal, 23000);
+  assert.equal(partial.paidTotal, 10000);
+  assert.equal(partial.remainingTotal, 13000);
+  assert.equal(
+    partial.lines.reduce((s, l) => s + l.paidAmount, 0),
+    10000
+  );
+
+  const credit = allocateCartSaleItems(
+    [
+      { productName: ' ', quantity: 1, unitPrice: 1000 },
+      { productName: 'Thé', quantity: 2, unitPrice: 1000 },
+    ],
+    'credit'
+  );
+  assert.equal(credit.lines.length, 1);
+  assert.equal(credit.grandTotal, 2000);
+  assert.equal(credit.paidTotal, 0);
+  assert.equal(credit.remainingTotal, 2000);
+  assert.equal(credit.lines[0].paid, false);
+});
+
+test('computeRestockPlan computes deterministic supplier order quantities and total budget', () => {
+  const products: Product[] = [
+    { id: '1', name: 'Riz 25kg', unit: 'sac', stock: 12, buyPrice: 13000, sellPrice: 15000, alertThreshold: 4, updatedAt: '' },
+    { id: '2', name: 'Lait', unit: 'boîte', stock: 2, buyPrice: 1800, sellPrice: 2200, alertThreshold: 5, updatedAt: '' },
+    { id: '3', name: 'Sucre', unit: 'kg', stock: 0, buyPrice: 600, sellPrice: 750, alertThreshold: 4, updatedAt: '' },
+  ];
+  const plan = computeRestockPlan(products);
+  assert.equal(plan.items.length, 2);
+  assert.equal(plan.items[0].name, 'Sucre'); // ratio 0/4 = 0 first
+  assert.equal(plan.items[0].suggestedQty, 12); // max(12, 9, 10) - 0
+  assert.equal(plan.items[0].estimatedCost, 7200);
+  assert.equal(plan.items[1].name, 'Lait');
+  assert.equal(plan.items[1].suggestedQty, 13); // max(15, 10, 10) - 2
+  assert.equal(plan.items[1].estimatedCost, 23400);
+  assert.equal(plan.totalEstimatedCost, 30600);
+});
+
+test('detectRelevantDataCard routes new AI intents to the right live card', () => {
+  assert.equal(detectRelevantDataCard('Prépare ma liste fournisseur', ''), 'restock_plan');
+  assert.equal(detectRelevantDataCard('Fais-moi le bilan du soir', ''), 'daily_summary');
+  assert.equal(detectRelevantDataCard('Quels sont mes produits les plus vendus ?', ''), 'top_products');
+  assert.equal(detectRelevantDataCard('Qui me doit de l’argent ?', ''), 'debts');
+  assert.equal(detectRelevantDataCard('Quoi en rupture de stock ?', ''), 'stock');
+  assert.equal(detectRelevantDataCard('Combien ai-je gagné cette semaine ?', ''), 'profit');
+  assert.equal(detectRelevantDataCard('Bonjour comment vas-tu', ''), null);
 });

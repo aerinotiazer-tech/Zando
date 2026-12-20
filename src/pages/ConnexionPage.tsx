@@ -33,16 +33,30 @@ export function ConnexionPage() {
         navigate(nextAppUrlWithOptionalPrompt());
         return;
       }
-    }
-    const created = await supabaseSync.createShop(authUser.id, 'Ma boutique');
-    if (created) {
       dataLayer.createShop({
-        id: created.id,
-        name: created.name,
-        city: created.city,
-        plan: created.plan,
+        id: chosen.id,
+        name: chosen.name,
+        city: chosen.city,
+        phone: chosen.phone,
+        plan: chosen.plan,
       });
+      window.localStorage.setItem('zando_entered_app_v1', '1');
+      navigate(nextAppUrlWithOptionalPrompt());
+      return;
     }
+
+    const created = await supabaseSync.createShop(authUser.id, 'Ma boutique');
+    if (!created) {
+      throw new Error(
+        'Connexion réussie, mais impossible de créer votre boutique. Réessayez.'
+      );
+    }
+    dataLayer.createShop({
+      id: created.id,
+      name: created.name,
+      city: created.city,
+      plan: created.plan,
+    });
     window.localStorage.setItem('zando_entered_app_v1', '1');
     navigate(nextAppUrlWithOptionalPrompt());
   };
@@ -61,6 +75,7 @@ export function ConnexionPage() {
           id: chosen.id,
           name: chosen.name,
           city: chosen.city,
+          phone: chosen.phone,
           plan: chosen.plan,
         });
       }
@@ -73,7 +88,7 @@ export function ConnexionPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#faf8f5]">
+    <div className="flex min-h-screen flex-col bg-[#f7f6f3]">
       <MarketingHeader />
       <div className="flex-1">
         <WelcomeScreen

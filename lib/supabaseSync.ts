@@ -11,32 +11,123 @@ import { getSupabaseClient } from './supabase';
  * Every query relies on Supabase RLS (is_shop_member(shop_id)).
  */
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value?: string): boolean {
+  return Boolean(value && UUID_RE.test(value));
+}
+
+export interface SyncResult {
+  ok: boolean;
+  error?: string;
+}
+
+export function translateAuthError(message?: string): string {
+  const raw = (message || '').trim();
+  const lower = raw.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'E-mail ou mot de passe incorrect.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return 'Un compte existe déjà avec cet e-mail. Connectez-vous plutôt.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Veuillez confirmer votre e-mail en cliquant sur le lien reçu avant de vous connecter.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'Le mot de passe doit contenir au moins 6 caractères.';
+  }
+  if (
+    lower.includes('invalid email') ||
+    lower.includes('unable to validate email') ||
+    (lower.includes('email address') && lower.includes('invalid'))
+  ) {
+    return 'Adresse e-mail invalide. Vérifiez le format (ex. nom@gmail.com).';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'Trop de tentatives. Patientez quelques minutes avant de réessayer.';
+  }
+  if (lower.includes('network') || lower.includes('failed to fetch')) {
+    return 'Connexion Internet indisponible. Vérifiez votre réseau et réessayez.';
+  }
+  if (raw === 'SUPABASE_NOT_CONFIGURED') {
+    return "Le service de comptes n'est pas encore activé sur ce serveur.";
+  }
+  return raw || 'Une erreur est survenue. Réessayez dans un instant.';
+}
+
+function firstError(
+  ...results: Array<{ error?: { message?: string } | null }>
+): string | null {
+  for (const r of results) {
+    if (r?.error?.message) return r.error.message;
+  }
+  return null;
+}
+
 export const supabaseSync = {
+  onAuthStateChange(
+    callback: (user: AuthUserProfile | null) => void
+  ): () => void {
+    const sb = getSupabaseClient();
+    if (!sb) return () => {};
+    const { data } = sb.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        callback({
+          id: session.user.id,
+          email: session.user.email ?? '',
+          mode: 'supabase',
+        });
+      } else {
+        callback(null);
+      }
+    });
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  },
+
   async getCurrentUser(): Promise<AuthUserProfile | null> {
     const sb = getSupabaseClient();
     if (!sb) return null;
-    const { data, error } = await sb.auth.getUser();
-    if (error || !data.user) return null;
-    return {
-      id: data.user.id,
-      email: data.user.email ?? '',
-      mode: 'supabase',
-    };
+    try {
+      const { data, error } = await sb.auth.getUser();
+      if (error || !data.user) return null;
+      return {
+        id: data.user.id,
+        email: data.user.email ?? '',
+        mode: 'supabase',
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async getAccessToken(): Promise<string | null> {
+    const sb = getSupabaseClient();
+    if (!sb) return null;
+    try {
+      const { data, error } = await sb.auth.getSession();
+      if (error || !data.session?.access_token) return null;
+      return data.session.access_token;
+    } catch {
+      return null;
+    }
   },
 
   async signIn(email: string, password: string): Promise<AuthUserProfile> {
     const sb = getSupabaseClient();
-    if (!sb) throw new Error('SUPABASE_NOT_CONFIGURED');
+    if (!sb) throw new Error(translateAuthError('SUPABASE_NOT_CONFIGURED'));
     const { data, error } = await sb.auth.signInWithPassword({
-      email: email.trim(),
+      email: email.trim().toLowerCase(),
       password,
     });
     if (error || !data.user) {
-      throw new Error(error?.message || 'Identifiants invalides.');
+      throw new Error(translateAuthError(error?.message));
     }
     return {
       id: data.user.id,
-      email: data.user.email ?? email.trim(),
+      email: data.user.email ?? email.trim().toLowerCase(),
       mode: 'supabase',
     };
   },
@@ -47,35 +138,74 @@ export const supabaseSync = {
     shopName: string
   ): Promise<{ user: AuthUserProfile | null; needsEmailConfirm: boolean }> {
     const sb = getSupabaseClient();
-    if (!sb) throw new Error('SUPABASE_NOT_CONFIGURED');
+    if (!sb) throw new Error(translateAuthError('SUPABASE_NOT_CONFIGURED'));
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanShop = shopName.trim() || 'Ma boutique';
+
     const { data, error } = await sb.auth.signUp({
-      email: email.trim(),
+      email: cleanEmail,
       password,
       options: {
-        data: { default_shop_name: shopName.trim() },
+        emailRedirectTo:
+          typeof window !== 'undefined'
+            ? `${window.location.origin}/connexion`
+            : undefined,
+        data: { default_shop_name: cleanShop },
       },
     });
     if (error) {
-      throw new Error(error.message || 'Impossible de créer le compte.');
+      throw new Error(translateAuthError(error.message));
     }
     if (!data.session || !data.user) {
       return { user: null, needsEmailConfirm: true };
     }
-    await this.createShop(data.user.id, shopName.trim() || 'Ma boutique');
+
+    const existing = await this.listShops();
+    if (existing.length === 0) {
+      const created = await this.createShop(data.user.id, cleanShop);
+      if (!created) {
+        throw new Error(
+          'Compte créé, mais impossible de préparer votre boutique. Réessayez de vous connecter.'
+        );
+      }
+    }
+
     return {
       user: {
         id: data.user.id,
-        email: data.user.email ?? email.trim(),
+        email: data.user.email ?? cleanEmail,
         mode: 'supabase',
       },
       needsEmailConfirm: false,
     };
   },
 
+  async resetPassword(email: string): Promise<void> {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error(translateAuthError('SUPABASE_NOT_CONFIGURED'));
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      throw new Error('Entrez votre adresse e-mail.');
+    }
+    const { error } = await sb.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo:
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/connexion`
+          : undefined,
+    });
+    if (error) {
+      throw new Error(translateAuthError(error.message));
+    }
+  },
+
   async signOut(): Promise<void> {
     const sb = getSupabaseClient();
     if (!sb) return;
-    await sb.auth.signOut();
+    try {
+      await sb.auth.signOut();
+    } catch {
+      // Clear local UI state even if offline
+    }
   },
 
   async listShops(): Promise<ShopSummary[]> {
@@ -103,14 +233,14 @@ export const supabaseSync = {
     phone?: string
   ): Promise<ShopSummary | null> {
     const sb = getSupabaseClient();
-    if (!sb) return null;
+    if (!sb || !isUuid(ownerId)) return null;
     const { data, error } = await sb
       .from('shops')
       .insert({
         owner_id: ownerId,
-        name: name.trim(),
-        city: city.trim() || 'Niamey',
-        phone: phone?.trim() || null,
+        name: name.trim().slice(0, 120) || 'Ma boutique',
+        city: city.trim().slice(0, 80) || 'Niamey',
+        phone: phone?.trim().slice(0, 32) || null,
       })
       .select('id, name, city, phone, plan, created_at')
       .single();
@@ -127,7 +257,7 @@ export const supabaseSync = {
 
   async loadShopSnapshot(shop: ShopSummary): Promise<ShopDataSnapshot | null> {
     const sb = getSupabaseClient();
-    if (!sb) return null;
+    if (!sb || !isUuid(shop.id)) return null;
     const shopId = shop.id;
 
     const [
@@ -150,7 +280,17 @@ export const supabaseSync = {
       sb.from('shop_notifications').select('last_action').eq('shop_id', shopId).maybeSingle(),
     ]);
 
-    if (productsRes.error || salesRes.error || debtsRes.error) {
+    const err = firstError(
+      productsRes,
+      customersRes,
+      salesRes,
+      purchasesRes,
+      expensesRes,
+      debtsRes,
+      paymentsRes,
+      notifRes
+    );
+    if (err) {
       return null;
     }
 
@@ -247,183 +387,236 @@ export const supabaseSync = {
   async pushShopSnapshot(
     shopId: string,
     store: ShopDataSnapshot
-  ): Promise<void> {
+  ): Promise<SyncResult> {
     const sb = getSupabaseClient();
-    if (!sb || !shopId || !/^[0-9a-f-]{36}$/i.test(shopId)) return;
+    if (!sb || !isUuid(shopId)) {
+      return { ok: false, error: 'Synchronisation indisponible.' };
+    }
 
-    await sb
-      .from('shops')
-      .update({
-        name: store.settings.shopName,
-        city: store.settings.city || 'Niamey',
-        phone: store.settings.phone || null,
+    try {
+      const shopRes = await sb
+        .from('shops')
+        .update({
+          name: store.settings.shopName.trim().slice(0, 120) || 'Ma boutique',
+          city: (store.settings.city || 'Niamey').trim().slice(0, 80),
+          phone: store.settings.phone?.trim().slice(0, 32) || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', shopId);
+      if (shopRes.error) return { ok: false, error: 'Erreur de sauvegarde.' };
+
+      // Order matters due to foreign keys: products & customers first, then sales/debts/payments
+      if (store.products.length > 0) {
+        const res = await sb.from('products').upsert(
+          store.products.map((p) => ({
+            id: p.id,
+            shop_id: shopId,
+            name: p.name.slice(0, 120),
+            unit: (p.unit || 'unité').slice(0, 40),
+            stock: Math.max(0, Number(p.stock) || 0),
+            buy_price: Math.max(0, Number(p.buyPrice) || 0),
+            sell_price: Math.max(0, Number(p.sellPrice) || 0),
+            alert_threshold: Math.max(0, Number(p.alertThreshold) || 0),
+            updated_at: p.updatedAt,
+          }))
+        );
+        if (res.error) return { ok: false, error: 'Erreur synchro produits.' };
+      }
+
+      if (store.customers.length > 0) {
+        const res = await sb.from('customers').upsert(
+          store.customers.map((c) => ({
+            id: c.id,
+            shop_id: shopId,
+            name: c.name.slice(0, 120),
+            phone: c.phone?.slice(0, 32) || null,
+            created_at: c.createdAt,
+          }))
+        );
+        if (res.error) return { ok: false, error: 'Erreur synchro clients.' };
+      }
+
+      if (store.sales.length > 0) {
+        const res = await sb.from('sales').upsert(
+          store.sales.map((s) => ({
+            id: s.id,
+            shop_id: shopId,
+            product_id: s.productId,
+            product_name: s.productName.slice(0, 120),
+            quantity: Math.max(1, Number(s.quantity) || 1),
+            unit_price: Math.max(0, Number(s.unitPrice) || 0),
+            unit_cost: Math.max(0, Number(s.unitCost ?? 0) || 0),
+            total: Math.max(0, Number(s.total) || 0),
+            paid_amount: Math.max(
+              0,
+              Number(s.paidAmount ?? (s.paid ? s.total : 0)) || 0
+            ),
+            customer_id: s.customerId,
+            customer_name: s.customerName?.slice(0, 120) || null,
+            paid: s.paid,
+            debt_id: s.debtId ?? null,
+            date: s.date,
+            source: s.source,
+          }))
+        );
+        if (res.error) return { ok: false, error: 'Erreur synchro ventes.' };
+      }
+
+      if (store.purchases.length > 0) {
+        const res = await sb.from('purchases').upsert(
+          store.purchases.map((p) => ({
+            id: p.id,
+            shop_id: shopId,
+            product_id: p.productId,
+            product_name: p.productName.slice(0, 120),
+            quantity: Math.max(1, Number(p.quantity) || 1),
+            unit_price: Math.max(0, Number(p.unitPrice) || 0),
+            total: Math.max(0, Number(p.total) || 0),
+            date: p.date,
+            source: p.source,
+          }))
+        );
+        if (res.error) return { ok: false, error: 'Erreur synchro achats.' };
+      }
+
+      if (store.expenses.length > 0) {
+        const res = await sb.from('expenses').upsert(
+          store.expenses.map((e) => ({
+            id: e.id,
+            shop_id: shopId,
+            label: e.label.slice(0, 160),
+            category: e.category,
+            amount: Math.max(0, Number(e.amount) || 0),
+            date: e.date,
+            source: e.source,
+          }))
+        );
+        if (res.error) return { ok: false, error: 'Erreur synchro dépenses.' };
+      }
+
+      if (store.debts.length > 0) {
+        const res = await sb.from('debts').upsert(
+          store.debts.map((d) => ({
+            id: d.id,
+            shop_id: shopId,
+            customer_id: d.customerId,
+            customer_name: d.customerName.slice(0, 120),
+            product_name: d.productName.slice(0, 120),
+            quantity: Math.max(1, Number(d.quantity) || 1),
+            original_amount: Math.max(0, Number(d.originalAmount ?? d.amount) || 0),
+            amount: Math.max(0, Number(d.amount) || 0),
+            paid: d.paid,
+            created_at: d.createdAt,
+            paid_at: d.paidAt ?? null,
+            sale_id: d.saleId ?? null,
+            source: d.source,
+          }))
+        );
+        if (res.error) return { ok: false, error: 'Erreur synchro dettes.' };
+      }
+
+      if (store.debtPayments.length > 0) {
+        const res = await sb.from('debt_payments').upsert(
+          store.debtPayments
+            .filter((dp) => Number(dp.amount) > 0)
+            .map((dp) => ({
+              id: dp.id,
+              shop_id: shopId,
+              debt_id: dp.debtId,
+              customer_id: dp.customerId,
+              customer_name: dp.customerName.slice(0, 120),
+              amount: Number(dp.amount),
+              date: dp.date,
+            }))
+        );
+        if (res.error) return { ok: false, error: 'Erreur synchro paiements.' };
+      }
+
+      const notifRes = await sb.from('shop_notifications').upsert({
+        shop_id: shopId,
+        last_action: store.lastAction,
         updated_at: new Date().toISOString(),
-      })
-      .eq('id', shopId);
+      });
+      if (notifRes.error) return { ok: false, error: 'Erreur synchro statut.' };
 
-    if (store.products.length > 0) {
-      await sb.from('products').upsert(
-        store.products.map((p) => ({
-          id: p.id,
-          shop_id: shopId,
-          name: p.name,
-          unit: p.unit,
-          stock: p.stock,
-          buy_price: p.buyPrice,
-          sell_price: p.sellPrice,
-          alert_threshold: p.alertThreshold,
-          updated_at: p.updatedAt,
-        }))
-      );
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Réseau indisponible.' };
     }
+  },
 
-    if (store.customers.length > 0) {
-      await sb.from('customers').upsert(
-        store.customers.map((c) => ({
-          id: c.id,
-          shop_id: shopId,
-          name: c.name,
-          phone: c.phone || null,
-          created_at: c.createdAt,
-        }))
-      );
+  async deleteRow(
+    table: 'products' | 'sales' | 'purchases' | 'expenses' | 'debts',
+    shopId: string,
+    rowId: string
+  ): Promise<SyncResult> {
+    const sb = getSupabaseClient();
+    if (!sb || !isUuid(shopId) || !rowId) return { ok: false };
+    try {
+      const { error } = await sb
+        .from(table)
+        .delete()
+        .eq('shop_id', shopId)
+        .eq('id', rowId);
+      if (error) return { ok: false, error: 'Suppression non synchronisée.' };
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Réseau indisponible.' };
     }
-
-    if (store.sales.length > 0) {
-      await sb.from('sales').upsert(
-        store.sales.map((s) => ({
-          id: s.id,
-          shop_id: shopId,
-          product_id: s.productId,
-          product_name: s.productName,
-          quantity: s.quantity,
-          unit_price: s.unitPrice,
-          unit_cost: s.unitCost ?? 0,
-          total: s.total,
-          paid_amount: s.paidAmount ?? (s.paid ? s.total : 0),
-          customer_id: s.customerId,
-          customer_name: s.customerName,
-          paid: s.paid,
-          debt_id: s.debtId ?? null,
-          date: s.date,
-          source: s.source,
-        }))
-      );
-    }
-
-    if (store.purchases.length > 0) {
-      await sb.from('purchases').upsert(
-        store.purchases.map((p) => ({
-          id: p.id,
-          shop_id: shopId,
-          product_id: p.productId,
-          product_name: p.productName,
-          quantity: p.quantity,
-          unit_price: p.unitPrice,
-          total: p.total,
-          date: p.date,
-          source: p.source,
-        }))
-      );
-    }
-
-    if (store.expenses.length > 0) {
-      await sb.from('expenses').upsert(
-        store.expenses.map((e) => ({
-          id: e.id,
-          shop_id: shopId,
-          label: e.label,
-          category: e.category,
-          amount: e.amount,
-          date: e.date,
-          source: e.source,
-        }))
-      );
-    }
-
-    if (store.debts.length > 0) {
-      await sb.from('debts').upsert(
-        store.debts.map((d) => ({
-          id: d.id,
-          shop_id: shopId,
-          customer_id: d.customerId,
-          customer_name: d.customerName,
-          product_name: d.productName,
-          quantity: d.quantity,
-          original_amount: d.originalAmount ?? d.amount,
-          amount: d.amount,
-          paid: d.paid,
-          created_at: d.createdAt,
-          paid_at: d.paidAt ?? null,
-          sale_id: d.saleId ?? null,
-          source: d.source,
-        }))
-      );
-    }
-
-    if (store.debtPayments.length > 0) {
-      await sb.from('debt_payments').upsert(
-        store.debtPayments.map((dp) => ({
-          id: dp.id,
-          shop_id: shopId,
-          debt_id: dp.debtId,
-          customer_id: dp.customerId,
-          customer_name: dp.customerName,
-          amount: dp.amount,
-          date: dp.date,
-        }))
-      );
-    }
-
-    await sb.from('shop_notifications').upsert({
-      shop_id: shopId,
-      last_action: store.lastAction,
-      updated_at: new Date().toISOString(),
-    });
   },
 
   async pushChatMessages(
     shopId: string,
     messages: ChatMessage[]
-  ): Promise<void> {
+  ): Promise<SyncResult> {
     const sb = getSupabaseClient();
-    if (!sb || !shopId || !/^[0-9a-f-]{36}$/i.test(shopId)) return;
-    if (messages.length === 0) return;
+    if (!sb || !isUuid(shopId)) return { ok: false };
+    if (messages.length === 0) return { ok: true };
 
-    await sb.from('chat_messages').upsert(
-      messages.slice(-50).map((m) => ({
-        id: m.id,
-        shop_id: shopId,
-        role: m.role,
-        text: m.text,
-        is_voice: Boolean(m.isVoice),
-        ai_response: m.aiResponse ?? null,
-        confirmation_state: m.confirmationState ?? null,
-        data_card: m.dataCard ?? null,
-        created_at: m.timestamp,
-      }))
-    );
+    try {
+      const { error } = await sb.from('chat_messages').upsert(
+        messages.slice(-50).map((m) => ({
+          id: m.id,
+          shop_id: shopId,
+          role: m.role,
+          text: m.text.slice(0, 4000),
+          is_voice: Boolean(m.isVoice),
+          ai_response: m.aiResponse ?? null,
+          confirmation_state: m.confirmationState ?? null,
+          data_card: m.dataCard ?? null,
+          created_at: m.timestamp,
+        }))
+      );
+      if (error) return { ok: false, error: 'Erreur synchro discussion.' };
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Réseau indisponible.' };
+    }
   },
 
   async loadChatMessages(shopId: string): Promise<ChatMessage[] | null> {
     const sb = getSupabaseClient();
-    if (!sb || !shopId || !/^[0-9a-f-]{36}$/i.test(shopId)) return null;
-    const { data, error } = await sb
-      .from('chat_messages')
-      .select('*')
-      .eq('shop_id', shopId)
-      .order('created_at', { ascending: true })
-      .limit(80);
-    if (error || !data) return null;
-    return data.map((row) => ({
-      id: String(row.id),
-      role: row.role,
-      text: String(row.text),
-      isVoice: Boolean(row.is_voice),
-      timestamp: String(row.created_at),
-      aiResponse: row.ai_response ?? undefined,
-      confirmationState: row.confirmation_state ?? undefined,
-      dataCard: row.data_card ?? null,
-    }));
+    if (!sb || !isUuid(shopId)) return null;
+    try {
+      const { data, error } = await sb
+        .from('chat_messages')
+        .select('*')
+        .eq('shop_id', shopId)
+        .order('created_at', { ascending: true })
+        .limit(80);
+      if (error || !data) return null;
+      return data.map((row) => ({
+        id: String(row.id),
+        role: row.role,
+        text: String(row.text),
+        isVoice: Boolean(row.is_voice),
+        timestamp: String(row.created_at),
+        aiResponse: row.ai_response ?? undefined,
+        confirmationState: row.confirmation_state ?? undefined,
+        dataCard: row.data_card ?? null,
+      }));
+    } catch {
+      return null;
+    }
   },
 };

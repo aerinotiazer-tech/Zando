@@ -41,7 +41,7 @@ export function BottomTabBar({
   return (
     <nav
       aria-label="Navigation principale"
-      className="pb-safe grid grid-cols-4 border-t border-[#142019]/[0.09] bg-white/95 backdrop-blur-sm"
+      className="pb-safe grid grid-cols-4 border-t border-[#23221f]/[0.09] bg-white/95 backdrop-blur-sm"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
@@ -54,8 +54,8 @@ export function BottomTabBar({
             aria-current={active ? 'page' : undefined}
             className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 transition ${
               active
-                ? 'text-[#1f5a38]'
-                : 'text-[#142019]/55 hover:text-[#142019]'
+                ? 'text-[#3D7A3E]'
+                : 'text-[#23221f]/55 hover:text-[#23221f]'
             }`}
           >
             <div className="relative">

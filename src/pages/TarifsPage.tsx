@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
+import { motion } from 'motion/react';
 import { ArrowRight, Check } from 'lucide-react';
+import { BrandLogo } from '@/components/BrandLogo';
 import { MarketingHeader } from '@/components/MarketingHeader';
 import { MarketingFooter } from '@/components/MarketingFooter';
 
@@ -9,7 +11,7 @@ const PLANS = [
     audience: 'Pour démarrer une boutique',
     price: '0 FCFA',
     period: 'sans limite de durée',
-    dark: false,
+    featured: false,
     features: [
       '1 boutique complète',
       'Ventes, dettes, paiements partiels et stock',
@@ -25,7 +27,7 @@ const PLANS = [
     audience: 'Pour gérer plusieurs points de vente',
     price: '5 000 FCFA',
     period: 'par mois',
-    dark: true,
+    featured: true,
     features: [
       'Boutiques illimitées avec sélecteur rapide',
       'Sauvegarde cloud sécurisée par compte',
@@ -40,81 +42,76 @@ const PLANS = [
 
 export function TarifsPage() {
   return (
-    <div className="flex min-h-screen flex-col bg-[#faf8f5] text-[#171614]">
+    <div className="flex min-h-screen flex-col bg-[#f7f6f3] text-[#23221f]">
       <MarketingHeader />
 
-      <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 pb-20 pt-8 sm:px-6 lg:px-8">
-        <div className="relative border border-[#171614]/[0.1] bg-white">
-          <span className="zando-crosshair pointer-events-none absolute left-0 top-0" />
-          <span className="zando-crosshair pointer-events-none absolute right-0 top-0" />
-
-          <div className="border-b border-[#171614]/[0.1] px-7 py-10 sm:px-10 lg:px-12">
-            <p className="font-mono text-[12px] text-[#5c5953]">
-              Tarification transparente
-            </p>
-            <h1 className="mt-3 text-[34px] font-extrabold leading-[1.06] tracking-[-0.035em] text-[#171614] sm:text-[46px]">
+      <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-8 sm:px-6 lg:px-8">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-6"
+        >
+          <div className="zando-surface p-7 sm:p-10">
+            <div className="flex items-center gap-2.5">
+              <BrandLogo size={26} />
+              <p className="font-mono text-[12px] text-[#6b6963]">
+                Tarification transparente
+              </p>
+            </div>
+            <h1 className="mt-3 text-[32px] font-extrabold leading-[1.08] tracking-[-0.032em] text-[#23221f] sm:text-[42px]">
               Des tarifs clairs,{' '}
-              <span className="font-serif font-medium italic text-[#1b4d32]">
+              <span className="font-serif font-medium italic text-[#3D7A3E]">
                 en FCFA
               </span>
               .
             </h1>
-            <p className="mt-3 max-w-[580px] text-[16px] leading-relaxed text-[#5c5953]">
+            <p className="mt-3 max-w-[560px] text-[15.5px] leading-relaxed text-[#6b6963]">
               Démarrez gratuitement avec votre première boutique, puis passez au
               multi-boutiques dès que vous ouvrez d&apos;autres points de vente.
             </p>
           </div>
 
-          <section className="relative grid divide-y divide-[#171614]/[0.1] md:grid-cols-2 md:divide-x md:divide-y-0">
-            <span className="zando-crosshair pointer-events-none absolute bottom-0 left-0" />
-            <span className="zando-crosshair pointer-events-none absolute bottom-0 right-0" />
-
+          <section className="grid gap-5 md:grid-cols-2">
             {PLANS.map((plan) => (
               <div
                 key={plan.name}
-                className={`flex flex-col justify-between p-7 sm:p-10 ${
-                  plan.dark ? 'bg-[#141513] text-[#faf8f5]' : 'bg-white text-[#171614]'
+                className={`flex flex-col justify-between rounded-xl border p-7 sm:p-8 ${
+                  plan.featured
+                    ? 'border-[#3D7A3E]/30 bg-white shadow-[0_1px_3px_rgba(61,122,62,0.08)]'
+                    : 'border-[#37352f]/10 bg-white'
                 }`}
               >
                 <div>
-                  <p
-                    className={`text-[13px] font-medium ${
-                      plan.dark ? 'text-white/60' : 'text-[#5c5953]'
-                    }`}
-                  >
-                    {plan.audience}
-                  </p>
-                  <h2 className="mt-1 text-[22px] font-bold tracking-[-0.02em]">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-medium text-[#6b6963]">
+                      {plan.audience}
+                    </p>
+                    {plan.featured && (
+                      <span className="rounded-md bg-[#eef4ed] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#3D7A3E]">
+                        Recommandé
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="mt-1.5 text-[22px] font-bold tracking-[-0.02em] text-[#23221f]">
                     {plan.name}
                   </h2>
-                  <div
-                    className={`mt-5 flex items-baseline gap-2.5 border-b pb-5 ${
-                      plan.dark ? 'border-white/15' : 'border-[#171614]/[0.1]'
-                    }`}
-                  >
-                    <span className="font-mono text-[34px] font-bold leading-none tracking-[-0.03em] tabular-nums">
+                  <div className="mt-5 flex items-baseline gap-2.5 border-b border-[#37352f]/10 pb-5">
+                    <span className="font-mono text-[32px] font-bold leading-none tracking-[-0.03em] text-[#23221f] tabular-nums">
                       {plan.price}
                     </span>
-                    <span
-                      className={`text-[13.5px] ${
-                        plan.dark ? 'text-white/60' : 'text-[#5c5953]'
-                      }`}
-                    >
+                    <span className="text-[13px] text-[#6b6963]">
                       {plan.period}
                     </span>
                   </div>
 
-                  <ul className="mt-6 space-y-3.5">
+                  <ul className="mt-6 space-y-3">
                     {plan.features.map((feat) => (
                       <li
                         key={feat}
-                        className="flex items-start gap-2.5 text-[14.5px] font-medium"
+                        className="flex items-start gap-2.5 text-[14.5px] font-medium text-[#23221f]"
                       >
-                        <Check
-                          className={`mt-0.5 h-4 w-4 shrink-0 ${
-                            plan.dark ? 'text-[#7ad498]' : 'text-[#1b4d32]'
-                          }`}
-                        />
+                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -124,10 +121,10 @@ export function TarifsPage() {
                 <div className="mt-8">
                   <Link
                     to={plan.to}
-                    className={`inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg px-5 text-[14px] font-semibold transition ${
-                      plan.dark
-                        ? 'bg-[#faf8f5] text-[#171614] hover:bg-white'
-                        : 'bg-[#171614] text-[#faf8f5] hover:bg-black'
+                    className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg px-5 text-[14px] font-semibold transition ${
+                      plan.featured
+                        ? 'bg-[#3D7A3E] text-white hover:bg-[#316432]'
+                        : 'border border-[#37352f]/15 bg-[#f7f6f3] text-[#23221f] hover:bg-[#efefed]'
                     }`}
                   >
                     <span>{plan.ctaLabel}</span>
@@ -137,7 +134,28 @@ export function TarifsPage() {
               </div>
             ))}
           </section>
-        </div>
+
+          <div className="zando-callout flex flex-col items-start justify-between gap-4 p-6 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <BrandLogo size={32} />
+              <div>
+                <p className="text-[14.5px] font-bold text-[#23221f]">
+                  Envie d&apos;essayer directement sur votre téléphone ?
+                </p>
+                <p className="text-[13px] text-[#6b6963]">
+                  Ouvrez le lien direct d&apos;installation PWA pour Android et iPhone.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/installer"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-[#37352f]/12 bg-white px-4 text-[13.5px] font-semibold text-[#23221f] transition hover:bg-[#efefed]"
+            >
+              <span>Installer Zando</span>
+              <ArrowRight className="h-4 w-4 text-[#3D7A3E]" />
+            </Link>
+          </div>
+        </motion.div>
       </main>
 
       <MarketingFooter />

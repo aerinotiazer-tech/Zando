@@ -59,7 +59,7 @@ export function PaymentModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="payment-modal-title"
@@ -71,18 +71,18 @@ export function PaymentModal({
             exit={{ y: 32, opacity: 0 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[400px] rounded-t-[26px] border border-white/90 bg-white p-6 pb-8 shadow-xl sm:rounded-[26px]"
+            className="w-full max-w-[400px] rounded-t-xl border border-[#23221f]/10 bg-[#f7f6f3] p-6 pb-8 shadow-xl sm:rounded-xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2
                   id="payment-modal-title"
-                  className="text-xl font-extrabold text-[#141414]"
+                  className="text-xl font-extrabold tracking-[-0.02em] text-[#23221f]"
                 >
                   Encaisser {customerName}
                 </h2>
                 {label && (
-                  <p className="mt-0.5 text-sm font-medium text-[#141414]/65">
+                  <p className="mt-0.5 text-sm font-medium text-[#23221f]/60">
                     {label}
                   </p>
                 )}
@@ -91,17 +91,17 @@ export function PaymentModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f0f0f0] text-[#141414]"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23221f]/10 bg-white text-[#23221f] transition hover:bg-[#efede6]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="bia-card bia-card-grey mt-4 flex items-center justify-between px-4 py-3">
-              <span className="text-sm font-bold text-[#141414]/70">
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-[#23221f]/10 bg-white px-4 py-3.5">
+              <span className="text-sm font-semibold text-[#23221f]/65">
                 Reste à payer
               </span>
-              <span className="bia-num text-xl text-[#141414]">
+              <span className="text-xl font-extrabold text-[#b42318] tabular-nums">
                 {formatFCFA(dueAmount, 'FCFA')}
               </span>
             </div>
@@ -114,15 +114,15 @@ export function PaymentModal({
                     onConfirmPayment(dueAmount);
                     onClose();
                   }}
-                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#3d7a3e] px-5 text-base font-extrabold text-white active:scale-[0.98]"
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#3D7A3E] px-5 text-sm font-bold text-[#f6f5f1] transition hover:bg-[#316432] active:scale-[0.99]"
                 >
-                  <Check className="h-5 w-5" />
+                  <Check className="h-4 w-4" />
                   <span>Tout payé ({formatFCFA(dueAmount, 'F')})</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPartialMode(true)}
-                  className="flex min-h-[50px] w-full items-center justify-center rounded-full bg-[#f0f0f0] px-5 text-base font-bold text-[#141414] active:scale-[0.98]"
+                  className="flex min-h-[46px] w-full items-center justify-center rounded-lg border border-[#23221f]/12 bg-white px-5 text-sm font-bold text-[#23221f] transition hover:bg-[#efede6]"
                 >
                   Paiement partiel
                 </button>
@@ -132,7 +132,7 @@ export function PaymentModal({
                 <div>
                   <label
                     htmlFor="partial-pay-amount"
-                    className="mb-1.5 block text-sm font-bold text-[#141414]/80"
+                    className="mb-1.5 block text-xs font-semibold text-[#23221f]/70"
                   >
                     Montant versé (FCFA)
                   </label>
@@ -149,10 +149,10 @@ export function PaymentModal({
                       if (error) setError('');
                     }}
                     placeholder={String(Math.round(dueAmount / 2))}
-                    className="min-h-[50px] w-full rounded-full border border-[#141414]/20 px-4 text-base font-extrabold tabular-nums focus:border-[#3d7a3e] focus:outline-none"
+                    className="min-h-[46px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base font-extrabold text-[#23221f] tabular-nums focus:border-[#3D7A3E] focus:outline-none"
                   />
                   {Number(amountInput) > 0 && Number(amountInput) <= dueAmount && (
-                    <p className="mt-1.5 px-2 text-sm font-bold text-[#3d7a3e]">
+                    <p className="mt-1.5 text-xs font-bold text-[#3D7A3E] tabular-nums">
                       Nouveau reste :{' '}
                       {formatFCFA(dueAmount - Math.round(Number(amountInput)), 'FCFA')}
                     </p>
@@ -160,7 +160,7 @@ export function PaymentModal({
                 </div>
 
                 {error && (
-                  <p className="px-2 text-sm font-bold text-[#b93815]" role="alert">
+                  <p className="text-sm font-semibold text-[#b42318]" role="alert">
                     {error}
                   </p>
                 )}
@@ -169,13 +169,13 @@ export function PaymentModal({
                   <button
                     type="button"
                     onClick={() => setPartialMode(false)}
-                    className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-[#f0f0f0] text-sm font-bold text-[#141414]"
+                    className="flex min-h-[46px] flex-1 items-center justify-center rounded-lg border border-[#23221f]/12 bg-white text-sm font-bold text-[#23221f] hover:bg-[#efede6]"
                   >
                     Retour
                   </button>
                   <button
                     type="submit"
-                    className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-[#3d7a3e] text-sm font-extrabold text-white"
+                    className="flex min-h-[46px] flex-1 items-center justify-center rounded-lg bg-[#3D7A3E] text-sm font-bold text-[#f6f5f1] hover:bg-[#316432]"
                   >
                     Valider
                   </button>

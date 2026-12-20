@@ -4,104 +4,150 @@
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-serif: "Newsreader", Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-ink: #171614;
-  --color-page: #faf8f5;
-  --color-green-accent: #2c6e49;
-  --color-green-deep: #1b4d32;
+  --color-ink: #171715;
+  --color-page: #f5f5f2;
+  --color-paper: #ffffff;
+  --color-green-accent: #3D7A3E;
+  --color-green-deep: #2f6030;
+  --color-gold-dot: #F2B705;
   --color-ochre: #9a5b13;
   --color-brick: #b42318;
 }
 
 :root {
-  --bg-page: #faf8f5;
-  --text-main: #171614;
-  --hairline: rgba(23, 22, 20, 0.09);
-  --surface-paper: #ffffff;
-  --surface-linen: #f2efe9;
-  --surface-sage: #edf2eb;
-  --surface-sand: #f6f2e9;
-  --surface-clay: #f8f0ee;
+  --bg-page: #f5f5f2;
+  --bg-paper: #ffffff;
+  --text-main: #171715;
+  --text-muted: #5f5e59;
+  --text-subtle: #8f8d87;
+  --hairline: rgba(23, 23, 21, 0.085);
+  --hairline-strong: rgba(23, 23, 21, 0.14);
+  --surface-hover: #f0f0ec;
+  --surface-sage: #eff4ee;
+  --surface-sand: #faf6ee;
+  --surface-clay: #fdf4f3;
 }
 
 html,
 body {
-  background-color: #faf8f5;
-  color: #171614;
+  background-color: #f5f5f2;
+  color: #171715;
   font-size: 16px;
+  overscroll-behavior-y: contain;
   -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Architectural hairline crosshairs */
-.zando-crosshair {
-  position: absolute;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  z-index: 10;
+/* Flagship SaaS crisp surface elevation (single-level depth) */
+.zando-surface {
+  background-color: #ffffff;
+  border: 1px solid rgba(23, 23, 21, 0.085);
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgba(23, 23, 21, 0.03),
+    0 4px 12px -6px rgba(23, 23, 21, 0.04);
 }
 
-.zando-crosshair::before,
-.zando-crosshair::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  background-color: rgba(23, 22, 20, 0.24);
+.zando-surface-interactive {
+  background-color: #ffffff;
+  border: 1px solid rgba(23, 23, 21, 0.085);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(23, 23, 21, 0.03);
+  transition:
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.zando-crosshair::before {
-  width: 11px;
-  height: 1px;
-  left: -5.5px;
-  top: -0.5px;
+.zando-surface-interactive:hover {
+  border-color: rgba(61, 122, 62, 0.28);
+  box-shadow:
+    0 6px 20px -10px rgba(23, 23, 21, 0.1),
+    0 1px 3px rgba(23, 23, 21, 0.04);
+  transform: translateY(-1px);
 }
 
-.zando-crosshair::after {
-  width: 1px;
-  height: 11px;
-  left: -0.5px;
-  top: -5.5px;
+.zando-callout {
+  background-color: #f5f5f2;
+  border: 1px solid rgba(23, 23, 21, 0.08);
+  border-radius: 10px;
 }
 
-/* Zando Flat Architectural Surfaces */
+.zando-hero-stage {
+  background:
+    radial-gradient(90% 80% at 85% 20%, rgba(61, 122, 62, 0.09) 0%, rgba(61, 122, 62, 0) 65%),
+    radial-gradient(60% 60% at 15% 85%, rgba(242, 183, 5, 0.07) 0%, rgba(242, 183, 5, 0) 65%),
+    #f7f7f4;
+}
+
+.zando-tilt-stage {
+  perspective: 1200px;
+}
+
+.zando-tilt-card {
+  transform: rotateX(1.8deg) rotateY(-2.4deg);
+  transition:
+    transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow:
+    0 24px 52px -26px rgba(23, 23, 21, 0.24),
+    0 2px 6px rgba(23, 23, 21, 0.06);
+}
+
+.zando-tilt-card:hover {
+  transform: rotateX(0deg) rotateY(0deg) translateY(-2px);
+  box-shadow:
+    0 30px 60px -28px rgba(23, 23, 21, 0.28),
+    0 4px 10px rgba(23, 23, 21, 0.07);
+}
+
+.zando-dark-panel {
+  background:
+    radial-gradient(75% 90% at 100% 0%, rgba(61, 122, 62, 0.36) 0%, rgba(61, 122, 62, 0) 70%),
+    #171b17;
+}
+
+/* Legacy helpers mapped to the unified SaaS system */
 .bia-card {
   background-color: #ffffff;
-  border-radius: 14px;
-  border: 1px solid rgba(23, 22, 20, 0.09);
-  box-shadow: 0 1px 2px rgba(23, 22, 20, 0.03);
+  border-radius: 12px;
+  border: 1px solid rgba(23, 23, 21, 0.085);
+  box-shadow: 0 1px 2px rgba(23, 23, 21, 0.03);
 }
 
 .bia-card-pink {
   background-color: #fdf4f3;
-  border-color: rgba(180, 35, 24, 0.14);
+  border-color: rgba(180, 35, 24, 0.16);
 }
 
 .bia-card-chartreuse {
-  background-color: #eef4ed;
-  border-color: rgba(27, 77, 50, 0.16);
+  background-color: #eff4ee;
+  border-color: rgba(61, 122, 62, 0.2);
 }
 
 .bia-card-peach {
   background-color: #faf6ee;
-  border-color: rgba(154, 91, 19, 0.14);
+  border-color: rgba(154, 91, 19, 0.16);
 }
 
 .bia-card-lavender {
-  background-color: #f3f1ec;
-  border-color: rgba(23, 22, 20, 0.1);
+  background-color: #f5f5f2;
+  border-color: rgba(23, 23, 21, 0.085);
 }
 
 .bia-card-grey {
   background-color: #ffffff;
-  border-color: rgba(23, 22, 20, 0.09);
+  border-color: rgba(23, 23, 21, 0.085);
 }
 
 .bia-bar-today {
-  background-color: #1b4d32;
+  background-color: #3D7A3E;
 }
 
 .bia-search-bar {
-  border: 1px solid rgba(23, 22, 20, 0.12);
-  box-shadow: 0 1px 2px rgba(23, 22, 20, 0.04);
+  border: 1px solid rgba(23, 23, 21, 0.11);
+  box-shadow: 0 2px 8px -4px rgba(23, 23, 21, 0.08);
 }
 
 .bia-num {
@@ -126,7 +172,7 @@ body {
 .bia-type-unmask,
 .bia-content-rise,
 .bia-chart-unmask {
-  animation: zandoFadeUp 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: zandoFadeUp 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes biaPulseRing {
@@ -154,9 +200,12 @@ body {
   .bia-type-unmask,
   .bia-content-rise,
   .bia-chart-unmask,
-  .bia-mic-ring {
+  .bia-mic-ring,
+  .zando-tilt-card,
+  .zando-surface-interactive {
     animation: none !important;
     transition: none !important;
+    transform: none !important;
   }
 }
 

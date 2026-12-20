@@ -8,6 +8,7 @@ import type {
   Expense,
   ExpenseCategory,
   LastActionNotification,
+  MultiSaleInput,
   Product,
   Purchase,
   QueuedMessage,
@@ -18,6 +19,7 @@ import type {
 } from '../types/shop';
 import {
   aggregateUnpaidDebts,
+  allocateCartSaleItems,
   computeSaleMargin,
   computeWeeklyProfitSeries,
   exportSalesToCsv,
@@ -35,11 +37,36 @@ import {
  * so the backend can later be swapped for Supabase without touching the UI.
  */
 
-const STORAGE_KEY = 'boutiqueia_store_v1';
-const CHAT_STORAGE_KEY = 'boutiqueia_chat_v1';
-const QUEUE_STORAGE_KEY = 'boutiqueia_offline_queue_v1';
-const SHOPS_REGISTRY_KEY = 'boutiqueia_shops_v1';
-const ACTIVE_SHOP_KEY = 'boutiqueia_active_shop_v1';
+const STORAGE_KEY = 'zando_store_v1';
+const CHAT_STORAGE_KEY = 'zando_chat_v1';
+const QUEUE_STORAGE_KEY = 'zando_offline_queue_v1';
+const SHOPS_REGISTRY_KEY = 'zando_shops_v1';
+const ACTIVE_SHOP_KEY = 'zando_active_shop_v1';
+
+const LEGACY_KEYS: Record<string, string> = {
+  [STORAGE_KEY]: 'boutiqueia_store_v1',
+  [CHAT_STORAGE_KEY]: 'boutiqueia_chat_v1',
+  [QUEUE_STORAGE_KEY]: 'boutiqueia_offline_queue_v1',
+  [SHOPS_REGISTRY_KEY]: 'boutiqueia_shops_v1',
+  [ACTIVE_SHOP_KEY]: 'boutiqueia_active_shop_v1',
+};
+
+function migrateLegacyKey(newKey: string, legacyKey?: string): string | null {
+  if (typeof window === 'undefined') return null;
+  const existing = window.localStorage.getItem(newKey);
+  if (existing !== null) return existing;
+  if (!legacyKey) return null;
+  const legacy = window.localStorage.getItem(legacyKey);
+  if (legacy !== null) {
+    try {
+      window.localStorage.setItem(newKey, legacy);
+    } catch {
+      // Ignore quota errors
+    }
+    return legacy;
+  }
+  return null;
+}
 
 function storageKeyForShop(base: string, shopId?: string): string {
   if (!shopId || shopId === 'default') return base;
@@ -48,13 +75,13 @@ function storageKeyForShop(base: string, shopId?: string): string {
 
 function getActiveIdRaw(): string {
   if (typeof window === 'undefined') return 'default';
-  return window.localStorage.getItem(ACTIVE_SHOP_KEY) || 'default';
+  return migrateLegacyKey(ACTIVE_SHOP_KEY, LEGACY_KEYS[ACTIVE_SHOP_KEY]) || 'default';
 }
 
 function readShopsRegistry(): ShopSummary[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(SHOPS_REGISTRY_KEY);
+    const raw = migrateLegacyKey(SHOPS_REGISTRY_KEY, LEGACY_KEYS[SHOPS_REGISTRY_KEY]);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -74,9 +101,9 @@ function writeShopsRegistry(shops: ShopSummary[]): void {
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+    return `${prefix}_${crypto.randomUUID()}`;
   }
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 11)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function emptyStore(): ShopDataSnapshot {
@@ -101,7 +128,10 @@ function readStore(explicitShopId?: string): ShopDataSnapshot {
   if (typeof window === 'undefined') return emptyStore();
   const shopId = explicitShopId || getActiveIdRaw();
   try {
-    const raw = window.localStorage.getItem(storageKeyForShop(STORAGE_KEY, shopId));
+    const raw = migrateLegacyKey(
+      storageKeyForShop(STORAGE_KEY, shopId),
+      storageKeyForShop(LEGACY_KEYS[STORAGE_KEY], shopId)
+    );
     if (!raw) return emptyStore();
     const parsed = JSON.parse(raw) as Partial<ShopDataSnapshot>;
     return {
@@ -421,6 +451,95 @@ export const dataLayer = {
     store.sales.push(sale);
     writeStore(store);
     return sale;
+  },
+
+  addMultiSale(input: MultiSaleInput): {
+    sales: Sale[];
+    grandTotal: number;
+    paidTotal: number;
+    remainingTotal: number;
+  } {
+    const allocated = allocateCartSaleItems(
+      input.items,
+      input.mode,
+      input.paidAmount ?? 0
+    );
+    const nowIso = input.date || new Date().toISOString();
+    const sales: Sale[] = [];
+
+    for (const line of allocated.lines) {
+      const sale = this.addSale({
+        productName: line.productName,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        total: line.total,
+        paidAmount: line.paidAmount,
+        customerName: input.customerName ?? null,
+        paid: line.paid,
+        source: input.source ?? 'manual',
+        date: nowIso,
+      });
+      sales.push(sale);
+    }
+
+    if (sales.length > 0) {
+      if (sales.length === 1) {
+        const only = sales[0];
+        const rem = Math.max(0, only.total - (only.paidAmount ?? 0));
+        if (only.paid) {
+          this.setLastAction({
+            id: createId('notif'),
+            title: 'Vente enregistrée\u00A0!',
+            message: `${only.quantity} ${only.productName} vendu(s) pour ${formatFCFA(only.total, 'FCFA')}.`,
+            timestamp: nowIso,
+            kind: 'sale',
+          });
+        } else if ((only.paidAmount ?? 0) > 0) {
+          this.setLastAction({
+            id: createId('notif'),
+            title: 'Vente partielle enregistrée\u00A0!',
+            message: `${only.customerName || 'Client'} a payé ${formatFCFA(only.paidAmount ?? 0, 'F')}, reste ${formatFCFA(rem, 'FCFA')}.`,
+            timestamp: nowIso,
+            kind: 'debt',
+          });
+        } else {
+          this.setLastAction({
+            id: createId('notif'),
+            title: 'Dette enregistrée\u00A0!',
+            message: `${only.customerName || 'Client'} vous doit ${formatFCFA(rem, 'FCFA')} (${only.productName}).`,
+            timestamp: nowIso,
+            kind: 'debt',
+          });
+        }
+      } else {
+        const summaryTitle =
+          allocated.remainingTotal === 0
+            ? `Vente (${sales.length} articles)\u00A0!`
+            : allocated.paidTotal > 0
+            ? `Vente partielle (${sales.length} articles)\u00A0!`
+            : `Crédit (${sales.length} articles)\u00A0!`;
+        const summaryMsg =
+          allocated.remainingTotal === 0
+            ? `Total encaissé : ${formatFCFA(allocated.grandTotal, 'FCFA')}.`
+            : allocated.paidTotal > 0
+            ? `${input.customerName || 'Client'} a payé ${formatFCFA(allocated.paidTotal, 'F')}, reste ${formatFCFA(allocated.remainingTotal, 'FCFA')}.`
+            : `${input.customerName || 'Client'} vous doit ${formatFCFA(allocated.remainingTotal, 'FCFA')}.`;
+        this.setLastAction({
+          id: createId('notif'),
+          title: summaryTitle,
+          message: summaryMsg,
+          timestamp: nowIso,
+          kind: allocated.remainingTotal > 0 ? 'debt' : 'sale',
+        });
+      }
+    }
+
+    return {
+      sales,
+      grandTotal: allocated.grandTotal,
+      paidTotal: allocated.paidTotal,
+      remainingTotal: allocated.remainingTotal,
+    };
   },
 
   deleteSale(saleId: string): void {
@@ -928,8 +1047,9 @@ export const dataLayer = {
     if (typeof window === 'undefined') return [];
     const shopId = getActiveIdRaw();
     try {
-      const raw = window.localStorage.getItem(
-        storageKeyForShop(CHAT_STORAGE_KEY, shopId)
+      const raw = migrateLegacyKey(
+        storageKeyForShop(CHAT_STORAGE_KEY, shopId),
+        storageKeyForShop(LEGACY_KEYS[CHAT_STORAGE_KEY], shopId)
       );
       if (!raw) return [];
       const parsed = JSON.parse(raw);
@@ -963,7 +1083,10 @@ export const dataLayer = {
   getOfflineQueue(): QueuedMessage[] {
     if (typeof window === 'undefined') return [];
     try {
-      const raw = window.localStorage.getItem(QUEUE_STORAGE_KEY);
+      const raw = migrateLegacyKey(
+        QUEUE_STORAGE_KEY,
+        LEGACY_KEYS[QUEUE_STORAGE_KEY]
+      );
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];

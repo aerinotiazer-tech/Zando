@@ -2,7 +2,17 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Mic } from 'lucide-react';
+import { motion } from 'motion/react';
+import {
+  ArrowRight,
+  BarChart3,
+  Check,
+  Download,
+  Lock,
+  MessageSquare,
+  Mic,
+  WifiOff,
+} from 'lucide-react';
 import { dataLayer } from '@/lib/dataLayer';
 import { BrandLogo } from './BrandLogo';
 import { MarketingHeader } from './MarketingHeader';
@@ -166,9 +176,12 @@ export function LandingMosaicPage() {
   const [selectedId, setSelectedId] = useState<string>('product');
   const [query, setQuery] = useState('');
 
-  // First visit stays on landing; returning merchants go straight to /app dashboard
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('install') === '1') {
+      navigate('/installer', { replace: true });
+      return;
+    }
     if (params.get('home') === '1') {
       return;
     }
@@ -196,401 +209,458 @@ export function LandingMosaicPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#faf8f5] text-[#171614]">
+    <div className="flex min-h-screen flex-col bg-[#f5f5f2] text-[#171715]">
       <MarketingHeader />
 
-      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-20 pt-8 sm:px-6 lg:px-8">
-        <div className="relative border border-[#171614]/[0.1] bg-white">
-          <span className="zando-crosshair pointer-events-none absolute left-0 top-0" />
-          <span className="zando-crosshair pointer-events-none absolute right-0 top-0" />
-
-          {/* === 1. HERO BAND === */}
-          <section className="grid border-b border-[#171614]/[0.1] lg:grid-cols-12">
-            <div className="flex flex-col justify-between p-7 sm:p-10 lg:col-span-7 lg:border-r lg:border-[#171614]/[0.1] lg:p-14">
+      <main className="mx-auto w-full max-w-[1200px] flex-1 space-y-6 px-4 py-7 sm:px-6 lg:space-y-8 lg:px-8 lg:py-10">
+        {/* === 1. FLAGSHIP SAAS HERO === */}
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+          className="zando-surface overflow-hidden"
+        >
+          <div className="grid items-stretch lg:grid-cols-12">
+            {/* Left Value Prop */}
+            <div className="flex flex-col justify-between p-7 sm:p-10 lg:col-span-6 lg:border-r lg:border-[#171715]/[0.08] lg:p-12">
               <div>
-                <div className="flex items-center gap-3">
-                  <BrandLogo size={38} />
-                  <p className="font-mono text-[12px] tracking-[0.01em] text-[#5c5953]">
-                    Niamey · FCFA · Français, haoussa et zarma
-                  </p>
+                <div className="flex items-center gap-3 text-[12.5px] font-medium text-[#5f5e59]">
+                  <BrandLogo size={30} />
+                  <span>Niamey</span>
+                  <span aria-hidden="true" className="text-[#b8b6af]">·</span>
+                  <span>FCFA</span>
+                  <span aria-hidden="true" className="text-[#b8b6af]">·</span>
+                  <span>Français, haoussa et zarma</span>
                 </div>
 
-                <h1 className="mt-7 text-[36px] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#171614] sm:text-[48px] lg:text-[54px] [text-wrap:balance]">
-                  Tenez votre caisse{' '}
-                  <span className="font-serif font-medium italic tracking-[-0.01em] text-[#1b4d32]">
+                <h1 className="mt-7 text-[36px] font-extrabold leading-[1.06] tracking-[-0.038em] text-[#171715] sm:text-[46px] lg:text-[52px] [text-wrap:balance]">
+                  Le logiciel de caisse{' '}
+                  <span className="font-serif font-medium italic tracking-[-0.01em] text-[#3D7A3E]">
                     en une phrase
                   </span>
-                  , même sans réseau.
+                  .
                 </h1>
-                <p className="mt-5 max-w-[520px] text-[16.5px] leading-[1.62] text-[#5c5953]">
-                  Au comptoir, vous n&apos;avez pas le temps d&apos;ouvrir des
-                  tableaux. Dictez une vente, un crédit client ou un arrivage :
-                  Zando range les montants en FCFA et attend votre accord.
+                <p className="mt-5 max-w-[490px] text-[16px] leading-[1.6] text-[#5f5e59]">
+                  Dictez vos ventes, crédits clients, arrivages et dépenses au
+                  comptoir. Zando calcule vos marges en FCFA, suit les impayés
+                  et reste accessible même sans Internet.
                 </p>
               </div>
 
-              <div className="mt-9 flex flex-wrap items-center gap-3">
+              <div className="mt-9 flex flex-wrap items-center gap-2.5">
                 <Link
                   to="/connexion"
-                  className="inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-lg bg-[#171614] px-6 text-[14.5px] font-semibold text-[#faf8f5] transition hover:bg-black"
+                  className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-5 text-[14px] font-semibold text-white shadow-[0_1px_2px_rgba(23,23,21,0.12),0_4px_12px_-4px_rgba(61,122,62,0.45)] transition hover:bg-[#2f6030]"
                 >
-                  <span>Créer ma boutique</span>
+                  <span>Démarrer gratuitement</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
-                  to="/comment-ca-marche"
-                  className="inline-flex min-h-[48px] items-center whitespace-nowrap rounded-lg border border-[#171614]/14 bg-[#faf8f5] px-5 text-[14.5px] font-semibold text-[#171614] transition hover:bg-[#f1ede6]"
+                  to="/installer"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-4 text-[14px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
                 >
-                  Voir comment ça marche
+                  <Download className="h-4 w-4 text-[#3D7A3E]" />
+                  <span>Installer l&apos;app</span>
                 </Link>
               </div>
             </div>
 
-            <div className="relative flex flex-col justify-between bg-[#faf8f5] p-5 sm:p-7 lg:col-span-5">
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#171614]/[0.1] bg-[#e9e4db] lg:min-h-[300px]">
-                <img
-                  src="/images/zando-hero-counter.jpg"
-                  alt="Comptoir d'épicerie à Niamey avec téléphone et cahier de gestion"
-                  loading="eager"
-                  className="h-full w-full object-cover"
-                />
-              </div>
-
-              {/* Grounded real-world counter slip */}
-              <div className="mt-4 rounded-xl border border-[#171614]/[0.1] bg-white p-4">
-                <div className="flex items-center justify-between gap-2 text-[12px] text-[#5c5953]">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-[#171614]">
-                    <Mic className="h-3.5 w-3.5 text-[#1b4d32]" />
-                    <span>Dictée au comptoir</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-medium text-[#1b4d32]">
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Validé</span>
-                  </span>
-                </div>
-                <p className="mt-2 text-[14px] font-semibold text-[#171614]">
-                  « Moussa a pris 2 sacs de riz, il a versé 10&nbsp;000&nbsp;F »
-                </p>
-                <div className="mt-3 flex items-center justify-between border-t border-[#171614]/[0.08] pt-2.5 text-[12.5px] tabular-nums">
-                  <span className="text-[#5c5953]">
-                    Encaissé :{' '}
-                    <strong className="font-semibold text-[#1b4d32]">
-                      10&nbsp;000&nbsp;F
-                    </strong>
-                  </span>
-                  <span className="font-mono font-semibold text-[#b42318]">
-                    Reste dû : 20&nbsp;000&nbsp;F
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* === 2. INTERACTIVE COUNTER WORKBENCH === */}
-          <section
-            aria-label="Simulateur interactif de saisie Zando"
-            className="relative border-b border-[#171614]/[0.1]"
-          >
-            <span className="zando-crosshair pointer-events-none absolute left-0 top-0" />
-            <span className="zando-crosshair pointer-events-none absolute right-0 top-0" />
-
-            <div className="flex flex-col gap-5 border-b border-[#171614]/[0.1] bg-[#faf8f5] px-7 py-8 sm:px-10 lg:flex-row lg:items-end lg:justify-between lg:px-14">
-              <div className="max-w-[540px]">
-                <h2 className="text-[26px] font-extrabold leading-[1.12] tracking-[-0.03em] text-[#171614] sm:text-[32px] [text-wrap:balance]">
-                  Voyez comment Zando range vos phrases.
-                </h2>
-                <p className="mt-2 text-[15px] leading-relaxed text-[#5c5953]">
-                  Parcourez des opérations du quotidien ou tapez la vôtre pour
-                  l&apos;ouvrir directement dans votre boutique.
-                </p>
-              </div>
-
-              <div
-                role="tablist"
-                aria-label="Exemples d'opérations"
-                className="flex flex-wrap gap-1 rounded-lg border border-[#171614]/[0.09] bg-white p-1"
-              >
-                {EXAMPLES.map((item) => {
-                  const isSelected = item.id === selectedId;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      onClick={() => setSelectedId(item.id)}
-                      className={`min-h-[34px] whitespace-nowrap rounded-md px-3 text-[13px] font-medium transition ${
-                        isSelected
-                          ? 'bg-[#171614] text-[#faf8f5]'
-                          : 'text-[#5c5953] hover:text-[#171614]'
-                      }`}
-                    >
-                      {item.tab}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid lg:grid-cols-12">
-              {/* Left: Merchant input */}
-              <div className="flex flex-col justify-between border-b border-[#171614]/[0.1] bg-white p-7 sm:p-10 lg:col-span-5 lg:border-b-0 lg:border-r lg:p-12">
-                <div>
-                  <div className="flex items-center justify-between text-[12px] font-medium text-[#5c5953]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Mic className="h-3.5 w-3.5 text-[#1b4d32]" />
-                      <span>Message au comptoir</span>
-                    </span>
-                    <span className="font-mono tabular-nums">{active.time}</span>
-                  </div>
-
-                  <p className="mt-5 text-[20px] font-bold leading-[1.35] tracking-[-0.02em] text-[#171614]">
-                    « {active.spoken} »
-                  </p>
-
-                  <p className="mt-3.5 text-[14px] leading-relaxed text-[#5c5953]">
-                    {active.note}
-                  </p>
-                </div>
-
-                <form onSubmit={handlePromptSubmit} className="mt-8 space-y-2.5">
-                  <label
-                    htmlFor="landing-prompt-input"
-                    className="block text-[12.5px] font-semibold text-[#171614]"
-                  >
-                    Essayez avec votre propre phrase
-                  </label>
+            {/* Right Interactive SaaS Dashboard Preview Window */}
+            <div className="zando-hero-stage zando-tilt-stage flex flex-col justify-center p-5 sm:p-8 lg:col-span-6 lg:p-10">
+              <div className="zando-tilt-card overflow-hidden rounded-xl border border-[#171715]/10 bg-white">
+                {/* Browser-style SaaS titlebar */}
+                <div className="flex items-center justify-between border-b border-[#171715]/[0.07] bg-[#fafaf8] px-4 py-2.5">
                   <div className="flex items-center gap-2">
-                    <input
-                      id="landing-prompt-input"
-                      type="text"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder={active.spoken}
-                      className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[#171614]/15 bg-[#faf8f5] px-3.5 text-[14px] text-[#171614] placeholder:text-[#8c877f] focus:border-[#171614] focus:bg-white focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#171614] px-4 text-[13.5px] font-semibold text-[#faf8f5] transition hover:bg-black"
-                    >
-                      <span>Ouvrir</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              {/* Right: Structured ledger output */}
-              <div className="flex flex-col justify-between bg-[#faf8f5]/60 p-7 sm:p-10 lg:col-span-7 lg:p-12">
-                <div>
-                  <div className="flex items-baseline justify-between border-b border-[#171614]/[0.09] pb-3.5">
-                    <h3 className="text-[14.5px] font-bold text-[#171614]">
-                      Proposition avant validation
-                    </h3>
-                    <span className="font-mono text-[12px] font-medium text-[#5c5953]">
-                      {active.kind}
+                    <BrandLogo size={18} />
+                    <span className="text-[12px] font-semibold text-[#171715]">
+                      Épicerie Plateau
+                    </span>
+                    <span className="text-[11px] text-[#8f8d87]">
+                      / Tableau de bord
                     </span>
                   </div>
+                  <span className="font-mono text-[10.5px] font-medium text-[#3D7A3E]">
+                    Synchronisé
+                  </span>
+                </div>
 
-                  <div className="divide-y divide-[#171614]/[0.07]">
-                    {active.rows.map((row) => (
-                      <div
-                        key={row.label}
-                        className="grid grid-cols-[1fr_auto] items-baseline gap-4 py-4"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-[14.5px] font-semibold text-[#171614]">
-                            {row.label}
-                          </p>
-                          <p className="mt-0.5 text-[13px] leading-snug text-[#5c5953]">
-                            {row.detail}
-                          </p>
-                        </div>
-                        <span
-                          className={`shrink-0 font-mono text-[13.5px] font-semibold tracking-[-0.015em] tabular-nums ${
-                            row.tone === 'positive'
-                              ? 'text-[#1b4d32]'
-                              : row.tone === 'debt'
-                              ? 'text-[#b42318]'
-                              : row.tone === 'warn'
-                              ? 'text-[#9a5b13]'
-                              : 'text-[#171614]'
-                          }`}
-                        >
-                          {row.amount}
-                        </span>
-                      </div>
-                    ))}
+                {/* Live-looking Mini KPI Row */}
+                <div className="grid grid-cols-3 divide-x divide-[#171715]/[0.07] border-b border-[#171715]/[0.07]">
+                  <div className="p-3.5">
+                    <p className="text-[10.5px] font-medium text-[#8f8d87]">
+                      Ventes du jour
+                    </p>
+                    <p className="mt-1 font-mono text-[15px] font-bold tracking-[-0.02em] text-[#171715] tabular-nums">
+                      47&nbsp;800&nbsp;F
+                    </p>
                   </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-[#171614]/[0.1] pt-4">
-                  <span className="text-[13px] font-medium text-[#5c5953]">
-                    {active.totalLabel}
-                  </span>
-                  <span className="font-mono text-[22px] font-bold tracking-[-0.025em] text-[#171614] tabular-nums">
-                    {active.totalValue}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* === 3. OBSIDIAN EDITORIAL CONTRAST BAND === */}
-          <section className="relative grid border-b border-[#171614]/[0.1] bg-[#141513] text-[#faf8f5] lg:grid-cols-12">
-            <div className="flex flex-col justify-between border-b border-white/12 p-7 sm:p-10 lg:col-span-5 lg:border-b-0 lg:border-r lg:p-12">
-              <div>
-                <BrandLogo size={42} />
-                <h2 className="mt-6 text-[28px] font-bold leading-[1.14] tracking-[-0.028em] sm:text-[34px] [text-wrap:balance]">
-                  Pensé pour un téléphone tenu{' '}
-                  <span className="font-serif font-normal italic text-[#7ad498]">
-                    d&apos;une seule main
-                  </span>
-                  .
-                </h2>
-                <p className="mt-4 text-[15px] leading-relaxed text-white/70">
-                  Pas de menus cachés ni de colonnes comptables illisibles.
-                  Chaque geste correspond à ce qui se passe vraiment dans une
-                  boutique à Niamey.
-                </p>
-              </div>
-              <p className="mt-8 font-mono text-[12px] text-white/50">
-                Multi-boutiques · Sauvegarde cloud · Export Excel CSV
-              </p>
-            </div>
-
-            <div className="divide-y divide-white/12 lg:col-span-7">
-              {[
-                {
-                  num: '01',
-                  title: 'Voix naturelle en français, haoussa et zarma',
-                  desc: 'Dictez un nouveau produit avec son prix d’achat, son prix de vente et son seuil d’alerte, ou enregistrez cinq ventes d’un coup.',
-                },
-                {
-                  num: '02',
-                  title: 'Vos comptes tiennent même si Internet coupe',
-                  desc: 'Le tableau de bord reste consultable hors ligne. Vos dictées attendent dans la file d’attente et se synchronisent dès que le réseau revient.',
-                },
-                {
-                  num: '03',
-                  title: 'Vous validez chaque ligne avant enregistrement',
-                  desc: 'Zando propose toujours une fiche claire avec quantités, client et marge : rien n’entre dans votre caisse sans votre confirmation.',
-                },
-              ].map((item) => (
-                <div
-                  key={item.num}
-                  className="grid gap-2 p-7 sm:grid-cols-[52px_1fr] sm:p-9"
-                >
-                  <span className="font-mono text-[13px] font-medium text-[#7ad498]">
-                    {item.num}
-                  </span>
-                  <div>
-                    <h3 className="text-[18px] font-bold tracking-[-0.015em] text-white">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1.5 text-[14.5px] leading-relaxed text-white/70">
-                      {item.desc}
+                  <div className="p-3.5">
+                    <p className="text-[10.5px] font-medium text-[#8f8d87]">
+                      Bénéfice (7j)
+                    </p>
+                    <p className="mt-1 font-mono text-[15px] font-bold tracking-[-0.02em] text-[#3D7A3E] tabular-nums">
+                      184&nbsp;500&nbsp;F
+                    </p>
+                  </div>
+                  <div className="p-3.5">
+                    <p className="text-[10.5px] font-medium text-[#8f8d87]">
+                      Crédits ouverts
+                    </p>
+                    <p className="mt-1 font-mono text-[15px] font-bold tracking-[-0.02em] text-[#b42318] tabular-nums">
+                      38&nbsp;800&nbsp;F
                     </p>
                   </div>
                 </div>
+
+                {/* Photo + Voice Capture Row */}
+                <div className="grid gap-3.5 p-4 sm:grid-cols-12">
+                  <div className="relative aspect-[4/3] overflow-hidden rounded-lg border border-[#171715]/[0.08] bg-[#e9e4db] sm:col-span-5">
+                    <img
+                      src="/images/zando-hero-counter.jpg"
+                      alt="Comptoir d'épicerie à Niamey avec téléphone et cahier de gestion"
+                      loading="eager"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-col justify-between gap-2 sm:col-span-7">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[#171715]">
+                        <Mic className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                        <span>Dictée traitée</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#3D7A3E]">
+                        <Check className="h-3 w-3" />
+                        <span>Validé</span>
+                      </span>
+                    </div>
+                    <p className="text-[13px] font-semibold leading-snug text-[#171715]">
+                      « Moussa a pris 2 sacs de riz, il a versé 10&nbsp;000&nbsp;F »
+                    </p>
+                    <div className="grid grid-cols-7 items-end gap-1 pt-1">
+                      {WEEK_PREVIEW.map((bar) => (
+                        <div
+                          key={bar.day}
+                          className={`rounded-t-[3px] ${
+                            bar.today ? 'bg-[#3D7A3E]' : 'bg-[#e6e5df]'
+                          }`}
+                          style={{ height: `${Math.max(10, Math.round(bar.pct * 0.34))}px` }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Attached SaaS Proof Strip */}
+          <div className="grid grid-cols-2 divide-y divide-[#171715]/[0.07] border-t border-[#171715]/[0.08] bg-[#fafaf8] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+            {[
+              { title: '3 langues comprises', sub: 'Français, haoussa et zarma' },
+              { title: 'Mode hors ligne complet', sub: 'File d’attente automatique' },
+              { title: 'Gratuit pour démarrer', sub: '1 boutique sans limite de durée' },
+              { title: 'Données isolées', sub: 'Cloud chiffré & export CSV' },
+            ].map((stat, idx) => (
+              <div
+                key={stat.title}
+                className={`px-6 py-4 ${idx % 2 === 1 ? 'border-l border-[#171715]/[0.07] lg:border-l-0' : ''}`}
+              >
+                <p className="text-[13.5px] font-bold tracking-[-0.01em] text-[#171715]">
+                  {stat.title}
+                </p>
+                <p className="mt-0.5 text-[12px] text-[#5f5e59]">{stat.sub}</p>
+              </div>
+            ))}
+          </div>
+        </motion.section>
+
+        {/* === 2. INTERACTIVE SAAS WORKBENCH === */}
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+          aria-label="Simulateur interactif de saisie Zando"
+          className="zando-surface overflow-hidden"
+        >
+          <div className="flex flex-col gap-4 border-b border-[#171715]/[0.08] bg-[#fafaf8] px-6 py-5 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
+            <div className="max-w-[490px]">
+              <h2 className="text-[21px] font-extrabold leading-[1.15] tracking-[-0.025em] text-[#171715] sm:text-[24px]">
+                Voyez comment Zando range vos phrases.
+              </h2>
+              <p className="mt-1 text-[13.5px] text-[#5f5e59]">
+                Parcourez des opérations réelles ou testez directement la vôtre.
+              </p>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Exemples d'opérations"
+              className="flex flex-wrap gap-1 rounded-lg border border-[#171715]/10 bg-white p-1"
+            >
+              {EXAMPLES.map((item) => {
+                const isSelected = item.id === selectedId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedId(item.id)}
+                    className={`min-h-[34px] whitespace-nowrap rounded-md px-3 text-[12.5px] font-semibold transition ${
+                      isSelected
+                        ? 'bg-[#171715] text-white'
+                        : 'text-[#5f5e59] hover:bg-[#f5f5f2] hover:text-[#171715]'
+                    }`}
+                  >
+                    {item.tab}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-12">
+            <div className="flex flex-col justify-between border-b border-[#171715]/[0.08] bg-white p-6 sm:p-8 lg:col-span-5 lg:border-b-0 lg:border-r">
+              <div>
+                <div className="flex items-center justify-between text-[12px] font-medium text-[#5f5e59]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Mic className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                    <span>Message au comptoir</span>
+                  </span>
+                  <span className="font-mono tabular-nums">{active.time}</span>
+                </div>
+
+                <p className="mt-4 text-[19px] font-bold leading-[1.35] tracking-[-0.02em] text-[#171715]">
+                  « {active.spoken} »
+                </p>
+
+                <p className="mt-3 text-[13.5px] leading-relaxed text-[#5f5e59]">
+                  {active.note}
+                </p>
+              </div>
+
+              <form onSubmit={handlePromptSubmit} className="mt-7 space-y-2">
+                <label
+                  htmlFor="landing-prompt-input"
+                  className="block text-[12.5px] font-semibold text-[#171715]"
+                >
+                  Essayez avec votre propre phrase
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="landing-prompt-input"
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={active.spoken}
+                    className="min-h-[42px] min-w-0 flex-1 rounded-lg border border-[#171715]/14 bg-[#f5f5f2] px-3.5 text-[14px] text-[#171715] placeholder:text-[#8f8d87] focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                  >
+                    <span>Ouvrir</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="flex flex-col justify-between bg-[#fafaf8] p-6 sm:p-8 lg:col-span-7">
+              <div>
+                <div className="flex items-baseline justify-between border-b border-[#171715]/[0.08] pb-3">
+                  <h3 className="text-[14px] font-bold text-[#171715]">
+                    Proposition avant validation
+                  </h3>
+                  <span className="font-mono text-[11.5px] font-medium text-[#5f5e59]">
+                    {active.kind}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[#171715]/[0.07]">
+                  {active.rows.map((row) => (
+                    <div
+                      key={row.label}
+                      className="grid grid-cols-[1fr_auto] items-baseline gap-4 py-3.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold text-[#171715]">
+                          {row.label}
+                        </p>
+                        <p className="mt-0.5 text-[12.5px] leading-snug text-[#5f5e59]">
+                          {row.detail}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 font-mono text-[13px] font-semibold tabular-nums ${
+                          row.tone === 'positive'
+                            ? 'text-[#3D7A3E]'
+                            : row.tone === 'debt'
+                            ? 'text-[#b42318]'
+                            : row.tone === 'warn'
+                            ? 'text-[#9a5b13]'
+                            : 'text-[#171715]'
+                        }`}
+                      >
+                        {row.amount}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-[#171715]/[0.08] pt-3.5">
+                <span className="text-[13px] font-medium text-[#5f5e59]">
+                  {active.totalLabel}
+                </span>
+                <span className="font-mono text-[20px] font-bold tracking-[-0.025em] text-[#171715] tabular-nums">
+                  {active.totalValue}
+                </span>
+              </div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* === 3. SAAS CAPABILITIES BENTO === */}
+        <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              icon: MessageSquare,
+              title: 'Assistant complet',
+              desc: 'Dictée vocale, lecture à voix haute, commande fournisseur et bilans chiffrés.',
+            },
+            {
+              icon: BarChart3,
+              title: 'Marges en temps réel',
+              desc: 'Chaque vente calcule votre vraie marge brute après déduction des dépenses.',
+            },
+            {
+              icon: WifiOff,
+              title: 'Fiable hors réseau',
+              desc: 'Consultez votre stock et enregistrez vos ventes même sans connexion.',
+            },
+            {
+              icon: Lock,
+              title: 'Contrôle total',
+              desc: 'Aucune ligne n’est enregistrée sans votre validation explicite.',
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.title} className="zando-surface-interactive p-6">
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#eff4ee] text-[#3D7A3E]">
+                  <Icon className="h-4.5 w-4.5" />
+                </div>
+                <h3 className="mt-4 text-[15.5px] font-bold tracking-[-0.015em] text-[#171715]">
+                  {item.title}
+                </h3>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#5f5e59]">
+                  {item.desc}
+                </p>
+              </div>
+            );
+          })}
+        </section>
+
+        {/* === 4. SHOP REALITY + WEEKLY LEDGER PREVIEW === */}
+        <section className="zando-surface grid overflow-hidden lg:grid-cols-12">
+          <div className="border-b border-[#171715]/[0.08] p-6 sm:p-7 lg:col-span-6 lg:border-b-0 lg:border-r">
+            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg border border-[#171715]/[0.08] bg-[#e9e4db]">
+              <img
+                src="/images/zando-shop-shelves.jpg"
+                alt="Rayons organisés d'une boutique moderne"
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <p className="mt-3.5 text-[13.5px] leading-relaxed text-[#5f5e59]">
+              Chaque produit garde son stock exact, son prix d&apos;achat et
+              une alerte automatique avant la rupture — prêt à envoyer au
+              fournisseur en un clic.
+            </p>
+          </div>
+
+          <div className="flex flex-col justify-between bg-[#fafaf8] p-6 sm:p-7 lg:col-span-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <p className="text-[12.5px] font-medium text-[#5f5e59]">
+                  Suivi hebdomadaire · Bénéfice net cumulé
+                </p>
+                <p className="mt-1 font-mono text-[28px] font-bold tracking-[-0.03em] text-[#171715] tabular-nums">
+                  184&nbsp;500&nbsp;FCFA
+                </p>
+              </div>
+              <span className="font-mono text-[11.5px] font-semibold text-[#3D7A3E]">
+                Marge réelle − dépenses
+              </span>
+            </div>
+
+            <div className="relative mt-7 grid h-[142px] grid-cols-7 items-end gap-2.5 border-t border-[#171715]/[0.08] pt-5">
+              {WEEK_PREVIEW.map((bar) => (
+                <div
+                  key={bar.day}
+                  className="flex h-full flex-col items-center justify-end gap-2"
+                >
+                  <div
+                    className={`w-full rounded-t-md transition-all ${
+                      bar.today
+                        ? 'bg-gradient-to-b from-[#4c944d] to-[#2f6030]'
+                        : 'bg-[#e3e2dc]'
+                    }`}
+                    style={{ height: `${bar.pct}%` }}
+                    title={`${bar.day} : ${bar.amount} FCFA`}
+                  />
+                  <span
+                    className={`font-mono text-[11px] ${
+                      bar.today
+                        ? 'font-bold text-[#3D7A3E]'
+                        : 'text-[#8f8d87]'
+                    }`}
+                  >
+                    {bar.day}
+                  </span>
+                </div>
               ))}
             </div>
-          </section>
+          </div>
+        </section>
 
-          {/* === 4. SHOP REALITY + WEEKLY LEDGER PREVIEW === */}
-          <section className="grid border-b border-[#171614]/[0.1] lg:grid-cols-12">
-            <div className="border-b border-[#171614]/[0.1] p-6 sm:p-8 lg:col-span-6 lg:border-b-0 lg:border-r lg:p-10">
-              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#171614]/[0.1] bg-[#e9e4db]">
-                <img
-                  src="/images/zando-shop-shelves.jpg"
-                  alt="Rayons organisés d'une boutique moderne"
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <p className="mt-4 text-[14px] leading-relaxed text-[#5c5953]">
-                Chaque produit garde son stock exact, son historique d&apos;achat
-                et une alerte automatique avant la rupture.
-              </p>
+        {/* === 5. FLAGSHIP DARK SAAS FINAL CTA === */}
+        <section className="zando-dark-panel flex flex-col items-start justify-between gap-6 rounded-xl p-8 text-white sm:flex-row sm:items-center sm:p-10">
+          <div className="flex items-start gap-4">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white p-1.5">
+              <BrandLogo size={32} />
             </div>
-
-            <div className="flex flex-col justify-between bg-[#faf8f5]/60 p-6 sm:p-8 lg:col-span-6 lg:p-10">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div>
-                  <p className="text-[12.5px] font-medium text-[#5c5953]">
-                    Suivi hebdomadaire · Bénéfice net cumulé
-                  </p>
-                  <p className="mt-1 font-mono text-[30px] font-bold tracking-[-0.03em] text-[#171614] tabular-nums">
-                    184&nbsp;500&nbsp;FCFA
-                  </p>
-                </div>
-                <span className="font-mono text-[12px] font-semibold text-[#1b4d32]">
-                  Marge réelle − dépenses
-                </span>
-              </div>
-
-              <div className="mt-8 grid h-[140px] grid-cols-7 items-end gap-2.5 border-t border-[#171614]/[0.08] pt-6">
-                {WEEK_PREVIEW.map((bar) => (
-                  <div
-                    key={bar.day}
-                    className="flex h-full flex-col items-center justify-end gap-2"
-                  >
-                    <div
-                      className={`w-full rounded-t-sm ${
-                        bar.today ? 'bg-[#1b4d32]' : 'bg-[#e3ded5]'
-                      }`}
-                      style={{ height: `${bar.pct}%` }}
-                      title={`${bar.day} : ${bar.amount} FCFA`}
-                    />
-                    <span
-                      className={`font-mono text-[11px] ${
-                        bar.today
-                          ? 'font-bold text-[#1b4d32]'
-                          : 'text-[#6e6a63]'
-                      }`}
-                    >
-                      {bar.day}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* === 5. QUIET FINAL CTA === */}
-          <section className="relative flex flex-col items-start justify-between gap-6 px-7 py-10 sm:flex-row sm:items-center sm:px-10 lg:px-14">
-            <span className="zando-crosshair pointer-events-none absolute bottom-0 left-0" />
-            <span className="zando-crosshair pointer-events-none absolute bottom-0 right-0" />
             <div>
-              <h2 className="text-[24px] font-extrabold tracking-[-0.025em] text-[#171614]">
-                Ouvrez votre boutique sur{' '}
-                <span className="font-serif font-medium italic text-[#1b4d32]">
-                  Zando
-                </span>
-                .
+              <h2 className="text-[24px] font-extrabold tracking-[-0.025em] text-white sm:text-[28px]">
+                Ouvrez votre boutique sur Zando.
               </h2>
-              <p className="mt-1 text-[14.5px] text-[#5c5953]">
-                Gratuit pour une boutique. Passez en multi-boutiques quand votre
-                activité grandit.
+              <p className="mt-1.5 max-w-[460px] text-[14.5px] text-white/75">
+                Gratuit pour une boutique. Passez en multi-boutiques dès que
+                vous ouvrez un second point de vente.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                to="/tarifs"
-                className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-lg border border-[#171614]/14 bg-[#faf8f5] px-5 text-[14px] font-semibold text-[#171614] transition hover:bg-[#f1ede6]"
-              >
-                Voir les tarifs
-              </Link>
-              <Link
-                to="/connexion"
-                className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg bg-[#171614] px-5 text-[14px] font-semibold text-[#faf8f5] transition hover:bg-black"
-              >
-                <span>Créer ma boutique</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </section>
-        </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/installer"
+              className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/20 bg-white/10 px-4 text-[13.5px] font-semibold text-white transition hover:bg-white/15"
+            >
+              <Download className="h-4 w-4" />
+              <span>Installer l&apos;app</span>
+            </Link>
+            <Link
+              to="/connexion"
+              className="inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-5 text-[13.5px] font-semibold text-white transition hover:bg-[#4b914c]"
+            >
+              <span>Créer ma boutique</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </section>
       </main>
 
       <MarketingFooter />

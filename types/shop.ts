@@ -68,6 +68,21 @@ export interface Sale {
   source: 'manual' | 'ai' | 'demo';
 }
 
+export interface CartSaleLineInput {
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface MultiSaleInput {
+  items: CartSaleLineInput[];
+  mode: 'paid' | 'credit' | 'partial';
+  paidAmount?: number;
+  customerName?: string | null;
+  source?: 'manual' | 'ai' | 'demo';
+  date?: string;
+}
+
 export interface Purchase {
   id: string;
   productId: string | null;
@@ -243,7 +258,13 @@ export interface AssistantDataContext {
 }
 
 export interface ChatDataCard {
-  kind: 'debts' | 'profit' | 'stock';
+  kind:
+    | 'debts'
+    | 'profit'
+    | 'stock'
+    | 'top_products'
+    | 'daily_summary'
+    | 'restock_plan';
   title: string;
 }
 

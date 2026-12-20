@@ -1,13 +1,18 @@
-export function BrandLogo({ size = 32 }: { size?: number }) {
-  const radius = size >= 40 ? 'rounded-[10px]' : 'rounded-[8px]';
+export function BrandLogo({
+  size = 32,
+  className = '',
+}: {
+  size?: number;
+  className?: string;
+}) {
   return (
     <img
-      src="/images/zando-icon.jpg"
+      src="/logo-512.png"
       alt="Zando"
       width={size}
       height={size}
       style={{ width: size, height: size }}
-      className={`shrink-0 ${radius} border border-black/10 object-cover`}
+      className={`shrink-0 object-contain ${className}`.trim()}
     />
   );
 }

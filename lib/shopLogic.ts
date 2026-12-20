@@ -1,5 +1,6 @@
 import type {
   AIAction,
+  CartSaleLineInput,
   Debt,
   DebtPayment,
   Expense,
@@ -440,12 +441,62 @@ export function summarizeActionNotification(
   };
 }
 
-export function detectRelevantDataCard(questionText: string, answerText: string): 'debts' | 'profit' | 'stock' | null {
+export interface RestockPlanItem {
+  id: string;
+  name: string;
+  unit: string;
+  currentStock: number;
+  alertThreshold: number;
+  suggestedQty: number;
+  unitCost: number;
+  estimatedCost: number;
+}
+
+/**
+ * Generates a deterministic supplier restock list for low-stock products.
+ */
+export function computeRestockPlan(products: Product[]): {
+  items: RestockPlanItem[];
+  totalEstimatedCost: number;
+} {
+  const low = sortProductsByLowestStock(products).filter((p) => isLowStock(p));
+  const items: RestockPlanItem[] = low.map((p) => {
+    const targetStock = Math.max(p.alertThreshold * 3, p.alertThreshold + 5, 10);
+    const suggestedQty = Math.max(1, targetStock - p.stock);
+    const unitCost = Math.max(0, Number(p.buyPrice) || 0);
+    return {
+      id: p.id,
+      name: p.name,
+      unit: p.unit,
+      currentStock: p.stock,
+      alertThreshold: p.alertThreshold,
+      suggestedQty,
+      unitCost,
+      estimatedCost: Math.round(suggestedQty * unitCost),
+    };
+  });
+  const totalEstimatedCost = items.reduce((sum, item) => sum + item.estimatedCost, 0);
+  return { items, totalEstimatedCost };
+}
+
+export function detectRelevantDataCard(
+  questionText: string,
+  answerText: string
+): 'debts' | 'profit' | 'stock' | 'top_products' | 'daily_summary' | 'restock_plan' | null {
   const combined = normalizeText(`${questionText} ${answerText}`);
-  if (/\b(dette|dettes|doit|doivent|credit|impaye|rappeler)\b/.test(combined)) {
+  if (/\b(commander|commande|reappro|reapprovisionn|fournisseur|courses|ravitaill)\b/.test(combined)) {
+    return 'restock_plan';
+  }
+  if (/\b(bilan|resume du jour|journee|cloture|soir|aujourd hui)\b/.test(combined) && /\b(vente|caisse|bilan|jour|resume|cloture|soir)\b/.test(combined)) {
+    return 'daily_summary';
+  }
+  if (/\b(meilleur|meilleures|top|plus vendu|plus vendus|rapporte le plus|best)\b/.test(combined)) {
+    return 'top_products';
+  }
+  if (/\b(dette|dettes|doit|doivent|credit|impaye|rappeler|debiteur)\b/.test(combined)) {
     return 'debts';
   }
-  if (/\b(stock|rupture|bas|manque|produit|produits|epuise|alerte)\b/.test(combined)) {
+  if (/\b(stock|rupture|bas|manque|epuise|alerte)\b/.test(combined)) {
     return 'stock';
   }
   if (/\b(benefice|gagne|gagner|profit|marge|depense|semaine|recette)\b/.test(combined)) {
@@ -568,3 +619,95 @@ export function exportSalesToCsv(sales: Sale[]): string {
   );
   return `\uFEFF${lines.join('\r\n')}`;
 }
+
+export interface AllocatedCartSaleLine {
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  paidAmount: number;
+  paid: boolean;
+}
+
+/**
+ * Validates multi-item cart lines and allocates upfront partial/full payments cleanly in FCFA
+ * without rounding drift (sum of line paidAmount equals exact upfront paidNow).
+ */
+export function allocateCartSaleItems(
+  items: CartSaleLineInput[],
+  mode: 'paid' | 'credit' | 'partial',
+  paidAmountInput = 0
+): {
+  lines: AllocatedCartSaleLine[];
+  grandTotal: number;
+  paidTotal: number;
+  remainingTotal: number;
+} {
+  const validLines = items
+    .map((item) => {
+      const productName = item.productName.trim();
+      const quantity = Math.max(1, Math.round(Number(item.quantity) || 0));
+      const unitPrice = Math.max(0, Math.round(Number(item.unitPrice) || 0));
+      const total = quantity * unitPrice;
+      return { productName, quantity, unitPrice, total };
+    })
+    .filter((item) => item.productName.length > 0 && item.total > 0);
+
+  const grandTotal = validLines.reduce((sum, line) => sum + line.total, 0);
+  if (grandTotal === 0 || validLines.length === 0) {
+    return { lines: [], grandTotal: 0, paidTotal: 0, remainingTotal: 0 };
+  }
+
+  const paidTotal =
+    mode === 'paid'
+      ? grandTotal
+      : mode === 'credit'
+      ? 0
+      : Math.max(0, Math.min(grandTotal, Math.round(paidAmountInput || 0)));
+
+  let distributed = 0;
+  const lines: AllocatedCartSaleLine[] = validLines.map((line, index) => {
+    let linePaid = 0;
+    if (mode === 'paid') {
+      linePaid = line.total;
+    } else if (mode === 'partial' && paidTotal > 0) {
+      if (index === validLines.length - 1) {
+        linePaid = Math.max(0, Math.min(line.total, paidTotal - distributed));
+      } else {
+        const share = Math.round((line.total / grandTotal) * paidTotal);
+        linePaid = Math.max(0, Math.min(line.total, share, paidTotal - distributed));
+      }
+      distributed += linePaid;
+    }
+
+    return {
+      ...line,
+      paidAmount: linePaid,
+      paid: linePaid >= line.total,
+    };
+  });
+
+  // If rounding capped an earlier item, sweep any remaining FCFA onto lines with open balance
+  if (mode === 'partial' && distributed < paidTotal) {
+    let leftover = paidTotal - distributed;
+    for (const line of lines) {
+      if (leftover <= 0) break;
+      const room = line.total - line.paidAmount;
+      if (room > 0) {
+        const add = Math.min(room, leftover);
+        line.paidAmount += add;
+        line.paid = line.paidAmount >= line.total;
+        leftover -= add;
+      }
+    }
+  }
+
+  const finalPaid = lines.reduce((sum, l) => sum + l.paidAmount, 0);
+  return {
+    lines,
+    grandTotal,
+    paidTotal: finalPaid,
+    remainingTotal: Math.max(0, grandTotal - finalPaid),
+  };
+}
+

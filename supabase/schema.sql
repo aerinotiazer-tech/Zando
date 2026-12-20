@@ -1,4 +1,4 @@
--- BoutiqueIA Multi-Tenant SaaS Schema for Supabase (PostgreSQL)
+-- Zando Multi-Tenant SaaS Schema for Supabase (PostgreSQL)
 -- Run this script once in the Supabase SQL Editor.
 
 create extension if not exists "pgcrypto";
@@ -7,9 +7,9 @@ create extension if not exists "pgcrypto";
 create table if not exists public.shops (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
-  name text not null,
-  city text not null default 'Niamey',
-  phone text,
+  name text not null check (char_length(name) between 1 and 120),
+  city text not null default 'Niamey' check (char_length(city) <= 80),
+  phone text check (phone is null or char_length(phone) <= 32),
   currency text not null default 'FCFA',
   plan text not null default 'free' check (plan in ('free', 'pro')),
   created_at timestamptz not null default now(),
@@ -32,6 +32,7 @@ returns boolean
 language sql
 security definer
 stable
+set search_path = public
 as $$
   select exists (
     select 1 from public.shops s
@@ -46,12 +47,12 @@ $$;
 create table if not exists public.products (
   id text primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
-  name text not null,
-  unit text not null default 'unité',
-  stock numeric not null default 0,
-  buy_price numeric not null default 0,
-  sell_price numeric not null default 0,
-  alert_threshold numeric not null default 3,
+  name text not null check (char_length(name) <= 120),
+  unit text not null default 'unité' check (char_length(unit) <= 40),
+  stock numeric not null default 0 check (stock >= 0),
+  buy_price numeric not null default 0 check (buy_price >= 0),
+  sell_price numeric not null default 0 check (sell_price >= 0),
+  alert_threshold numeric not null default 3 check (alert_threshold >= 0),
   updated_at timestamptz not null default now()
 );
 create index if not exists idx_products_shop on public.products(shop_id);
@@ -60,8 +61,8 @@ create index if not exists idx_products_shop on public.products(shop_id);
 create table if not exists public.customers (
   id text primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
-  name text not null,
-  phone text,
+  name text not null check (char_length(name) <= 120),
+  phone text check (phone is null or char_length(phone) <= 32),
   created_at timestamptz not null default now()
 );
 create index if not exists idx_customers_shop on public.customers(shop_id);
@@ -71,14 +72,14 @@ create table if not exists public.sales (
   id text primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
   product_id text references public.products(id) on delete set null,
-  product_name text not null,
-  quantity numeric not null,
-  unit_price numeric not null default 0,
-  unit_cost numeric not null default 0,
-  total numeric not null default 0,
-  paid_amount numeric not null default 0,
+  product_name text not null check (char_length(product_name) <= 120),
+  quantity numeric not null check (quantity > 0),
+  unit_price numeric not null default 0 check (unit_price >= 0),
+  unit_cost numeric not null default 0 check (unit_cost >= 0),
+  total numeric not null default 0 check (total >= 0),
+  paid_amount numeric not null default 0 check (paid_amount >= 0),
   customer_id text references public.customers(id) on delete set null,
-  customer_name text,
+  customer_name text check (customer_name is null or char_length(customer_name) <= 120),
   paid boolean not null default true,
   debt_id text,
   date timestamptz not null default now(),
@@ -91,10 +92,10 @@ create table if not exists public.purchases (
   id text primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
   product_id text references public.products(id) on delete set null,
-  product_name text not null,
-  quantity numeric not null,
-  unit_price numeric not null default 0,
-  total numeric not null default 0,
+  product_name text not null check (char_length(product_name) <= 120),
+  quantity numeric not null check (quantity > 0),
+  unit_price numeric not null default 0 check (unit_price >= 0),
+  total numeric not null default 0 check (total >= 0),
   date timestamptz not null default now(),
   source text not null default 'manual' check (source in ('manual', 'ai', 'demo'))
 );
@@ -104,9 +105,9 @@ create index if not exists idx_purchases_shop_date on public.purchases(shop_id, 
 create table if not exists public.expenses (
   id text primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
-  label text not null,
+  label text not null check (char_length(label) <= 160),
   category text not null default 'autre' check (category in ('loyer', 'electricite', 'transport', 'salaires', 'autre')),
-  amount numeric not null default 0,
+  amount numeric not null default 0 check (amount >= 0),
   date timestamptz not null default now(),
   source text not null default 'manual' check (source in ('manual', 'ai', 'demo'))
 );
@@ -117,11 +118,11 @@ create table if not exists public.debts (
   id text primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
   customer_id text not null references public.customers(id) on delete cascade,
-  customer_name text not null,
-  product_name text not null,
-  quantity numeric not null default 1,
-  original_amount numeric not null default 0,
-  amount numeric not null default 0,
+  customer_name text not null check (char_length(customer_name) <= 120),
+  product_name text not null check (char_length(product_name) <= 120),
+  quantity numeric not null default 1 check (quantity > 0),
+  original_amount numeric not null default 0 check (original_amount >= 0),
+  amount numeric not null default 0 check (amount >= 0),
   paid boolean not null default false,
   created_at timestamptz not null default now(),
   paid_at timestamptz,
@@ -136,8 +137,8 @@ create table if not exists public.debt_payments (
   shop_id uuid not null references public.shops(id) on delete cascade,
   debt_id text not null references public.debts(id) on delete cascade,
   customer_id text not null references public.customers(id) on delete cascade,
-  customer_name text not null,
-  amount numeric not null default 0,
+  customer_name text not null check (char_length(customer_name) <= 120),
+  amount numeric not null default 0 check (amount > 0),
   date timestamptz not null default now()
 );
 create index if not exists idx_debt_payments_shop_date on public.debt_payments(shop_id, date desc);

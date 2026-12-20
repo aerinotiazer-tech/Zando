@@ -2,23 +2,33 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   ChevronDown,
+  Cloud,
+  CloudOff,
+  Download,
   History,
   Home,
+  Loader2,
   MessageSquare,
   Mic,
   Package,
+  Plus,
+  RefreshCw,
+  Search,
   Settings,
   Store,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import type {
   AIAction,
   AuthUserProfile,
   ExpenseCategory,
+  MultiSaleInput,
   Product,
   ShopDataSnapshot,
   ShopSummary,
@@ -34,7 +44,9 @@ import {
   isLowStock,
 } from '@/lib/shopLogic';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { ServiceWorkerRegistrar } from './ServiceWorkerRegistrar';
+import { PWAInstallButton } from './PWAInstallButton';
 import { BrandLogo } from './BrandLogo';
 import { WelcomeScreen } from './WelcomeScreen';
 import { DashboardView } from './DashboardView';
@@ -50,12 +62,17 @@ import { QuickPurchaseModal } from './QuickPurchaseModal';
 import { ExpenseModal } from './ExpenseModal';
 import { ShopSwitcher } from './ShopSwitcher';
 
+type SyncState = 'local' | 'syncing' | 'synced' | 'offline' | 'error';
+
 export function BoutiqueApp() {
   const [data, setData] = useState<ShopDataSnapshot>(() =>
     dataLayer.getSnapshot()
   );
   const [shops, setShops] = useState<ShopSummary[]>(() => dataLayer.getShops());
   const [user, setUser] = useState<AuthUserProfile | null>(null);
+  const [syncState, setSyncState] = useState<SyncState>(() =>
+    isSupabaseConfigured() ? 'syncing' : 'local'
+  );
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [chatOpen, setChatOpen] = useState(false);
   const [voiceTrigger, setVoiceTrigger] = useState(0);
@@ -73,15 +90,41 @@ export function BoutiqueApp() {
   );
   const [resetVersion, setResetVersion] = useState(0);
   const isOnline = useOnlineStatus();
+  const pwa = usePWAInstall();
 
-  const syncCloudIfActive = useCallback((snapshot: ShopDataSnapshot) => {
-    if (!isSupabaseConfigured() || !user || !snapshot.settings.shopId) return;
-    void supabaseSync
-      .pushShopSnapshot(snapshot.settings.shopId, snapshot)
-      .catch(() => {
-        // Offline or transient error; local cache remains authoritative
+  const syncCloudIfActive = useCallback(
+    (snapshot: ShopDataSnapshot) => {
+      if (!isSupabaseConfigured() || !user || !snapshot.settings.shopId) {
+        setSyncState(isSupabaseConfigured() ? 'local' : 'local');
+        return;
+      }
+      if (!navigator.onLine) {
+        setSyncState('offline');
+        return;
+      }
+      setSyncState('syncing');
+      void supabaseSync
+        .pushShopSnapshot(snapshot.settings.shopId, snapshot)
+        .then((res) => {
+          setSyncState(res.ok ? 'synced' : 'error');
+        });
+    },
+    [user]
+  );
+
+  const deleteCloudRowIfActive = useCallback(
+    (
+      table: 'products' | 'sales' | 'purchases' | 'expenses' | 'debts',
+      rowId: string
+    ) => {
+      const shopId = data.settings.shopId;
+      if (!isSupabaseConfigured() || !user || !shopId || !navigator.onLine) return;
+      void supabaseSync.deleteRow(table, shopId, rowId).then((res) => {
+        if (!res.ok) setSyncState('error');
       });
-  }, [user]);
+    },
+    [user, data.settings.shopId]
+  );
 
   const refresh = useCallback(
     (pushCloud = true) => {
@@ -95,7 +138,7 @@ export function BoutiqueApp() {
     [syncCloudIfActive]
   );
 
-  // Sync URL prompt & optional Supabase cloud state on mount
+  // Sync URL prompt & optional Supabase cloud state + live auth listener on mount
   useEffect(() => {
     const existing = dataLayer.getSnapshot();
     const params = new URLSearchParams(window.location.search);
@@ -104,20 +147,32 @@ export function BoutiqueApp() {
       window.localStorage.setItem('zando_entered_app_v1', '1');
     }
 
+    let timer: number | undefined;
     if (urlPrompt && existing.settings.onboarded) {
       window.history.replaceState({}, '', window.location.pathname);
-      const timer = window.setTimeout(() => {
+      timer = window.setTimeout(() => {
         setChatOpen(true);
         setPendingPrompt({ id: Date.now(), text: urlPrompt });
       }, 0);
-      return () => window.clearTimeout(timer);
     }
 
+    let unsubscribe = () => {};
     if (isSupabaseConfigured()) {
+      unsubscribe = supabaseSync.onAuthStateChange((nextUser) => {
+        setUser(nextUser);
+        if (!nextUser) {
+          setSyncState('local');
+        }
+      });
+
       void (async () => {
         const authUser = await supabaseSync.getCurrentUser();
-        if (!authUser) return;
+        if (!authUser) {
+          setSyncState('local');
+          return;
+        }
         setUser(authUser);
+        setSyncState('syncing');
         const remoteShops = await supabaseSync.listShops();
         if (remoteShops.length > 0) {
           setShops(remoteShops);
@@ -129,10 +184,32 @@ export function BoutiqueApp() {
             dataLayer.replaceSnapshot(remoteSnap, chosen.id);
             setData(remoteSnap);
             setResetVersion((v) => v + 1);
+            setSyncState('synced');
+          } else {
+            setSyncState('error');
           }
+        } else {
+          setSyncState('synced');
         }
       })();
     }
+
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
+
+  // Global Cmd/Ctrl+K shortcut to open/close the AI assistant quickly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setChatOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const handleQueueChange = useCallback((count: number) => {
@@ -148,6 +225,7 @@ export function BoutiqueApp() {
   const handleAuthSignIn = async (email: string, password: string) => {
     const authUser = await supabaseSync.signIn(email, password);
     setUser(authUser);
+    setSyncState('syncing');
     const remoteShops = await supabaseSync.listShops();
     if (remoteShops.length > 0) {
       setShops(remoteShops);
@@ -157,6 +235,7 @@ export function BoutiqueApp() {
         dataLayer.replaceSnapshot(remoteSnap, chosen.id);
         setData(remoteSnap);
         setResetVersion((v) => v + 1);
+        setSyncState('synced');
         return;
       }
     }
@@ -170,6 +249,9 @@ export function BoutiqueApp() {
       });
       setData(snap);
       setShops(dataLayer.getShops());
+      setSyncState('synced');
+    } else {
+      setSyncState('error');
     }
   };
 
@@ -192,6 +274,7 @@ export function BoutiqueApp() {
         });
         setData(snap);
         setShops(remoteShops);
+        setSyncState('synced');
       }
     }
     return { needsEmailConfirm: res.needsEmailConfirm };
@@ -200,6 +283,7 @@ export function BoutiqueApp() {
   const handleSignOut = async () => {
     await supabaseSync.signOut();
     setUser(null);
+    setSyncState('local');
     dataLayer.resetAllData();
     window.localStorage.removeItem('zando_entered_app_v1');
     setResetVersion((v) => v + 1);
@@ -216,10 +300,14 @@ export function BoutiqueApp() {
     if (isSupabaseConfigured() && user) {
       const target = shops.find((s) => s.id === shopId);
       if (target) {
+        setSyncState('syncing');
         void supabaseSync.loadShopSnapshot(target).then((remoteSnap) => {
           if (remoteSnap) {
             dataLayer.replaceSnapshot(remoteSnap, target.id);
             setData(remoteSnap);
+            setSyncState('synced');
+          } else {
+            setSyncState('error');
           }
         });
       }
@@ -232,6 +320,7 @@ export function BoutiqueApp() {
     phone?: string;
   }) => {
     if (isSupabaseConfigured() && user) {
+      setSyncState('syncing');
       void supabaseSync
         .createShop(user.id, input.name, input.city, input.phone)
         .then((created) => {
@@ -246,6 +335,9 @@ export function BoutiqueApp() {
             setData(snap);
             setShops(dataLayer.getShops());
             setResetVersion((v) => v + 1);
+            setSyncState('synced');
+          } else {
+            setSyncState('error');
           }
         });
       return;
@@ -272,42 +364,13 @@ export function BoutiqueApp() {
     refresh();
   };
 
-  const handleQuickSale = (input: {
-    productName: string;
-    quantity: number;
-    unitPrice: number;
-    total: number;
-    paidAmount?: number;
-    customerName?: string | null;
-    paid: boolean;
-  }) => {
-    const sale = dataLayer.addSale({ ...input, source: 'manual' });
-    const remaining = Math.max(0, sale.total - (sale.paidAmount ?? 0));
-    if (sale.paid) {
-      dataLayer.setLastAction({
-        id: `notif-${Date.now()}`,
-        title: 'Vente enregistrée\u00A0!',
-        message: `${sale.quantity} ${sale.productName} vendu(s) pour ${formatFCFA(sale.total, 'FCFA')}.`,
-        timestamp: new Date().toISOString(),
-        kind: 'sale',
-      });
-    } else if ((sale.paidAmount ?? 0) > 0) {
-      dataLayer.setLastAction({
-        id: `notif-${Date.now()}`,
-        title: 'Vente partielle enregistrée\u00A0!',
-        message: `${sale.customerName || 'Client'} a payé ${formatFCFA(sale.paidAmount ?? 0, 'F')}, reste ${formatFCFA(remaining, 'FCFA')}.`,
-        timestamp: new Date().toISOString(),
-        kind: 'debt',
-      });
-    } else {
-      dataLayer.setLastAction({
-        id: `notif-${Date.now()}`,
-        title: 'Dette enregistrée\u00A0!',
-        message: `${sale.customerName || 'Client'} vous doit ${formatFCFA(remaining, 'FCFA')} (${sale.productName}).`,
-        timestamp: new Date().toISOString(),
-        kind: 'debt',
-      });
-    }
+  const handleLoadDemoData = () => {
+    dataLayer.loadDemoData(data.settings.shopName || 'Boutique Sahel');
+    refresh();
+  };
+
+  const handleMultiSale = (input: MultiSaleInput) => {
+    dataLayer.addMultiSale({ ...input, source: 'manual' });
     refresh();
   };
 
@@ -392,26 +455,31 @@ export function BoutiqueApp() {
 
   const handleDeleteProduct = (id: string) => {
     dataLayer.deleteProduct(id);
+    deleteCloudRowIfActive('products', id);
     refresh();
   };
 
   const handleDeleteSale = (saleId: string) => {
     dataLayer.deleteSale(saleId);
+    deleteCloudRowIfActive('sales', saleId);
     refresh();
   };
 
   const handleDeletePurchase = (purchaseId: string) => {
     dataLayer.deletePurchase(purchaseId);
+    deleteCloudRowIfActive('purchases', purchaseId);
     refresh();
   };
 
   const handleDeleteExpense = (expenseId: string) => {
     dataLayer.deleteExpense(expenseId);
+    deleteCloudRowIfActive('expenses', expenseId);
     refresh();
   };
 
   const handleDeleteDebt = (debtId: string) => {
     dataLayer.deleteDebt(debtId);
+    deleteCloudRowIfActive('debts', debtId);
     refresh();
   };
 
@@ -465,10 +533,9 @@ export function BoutiqueApp() {
     return (
       <>
         <ServiceWorkerRegistrar />
-        <div className="mx-auto flex min-h-screen w-full items-center justify-center bg-[#fafafa]">
-          <div className="rounded-xl border border-black/10 bg-white px-6 py-4 text-sm font-semibold text-[#171717]">
-            Chargement...
-          </div>
+        <div className="mx-auto flex min-h-screen w-full flex-col items-center justify-center gap-3 bg-[#f7f6f3]">
+          <BrandLogo size={52} />
+          <p className="text-sm font-semibold text-[#23221f]">Chargement…</p>
         </div>
       </>
     );
@@ -504,102 +571,166 @@ export function BoutiqueApp() {
     { id: 'history', label: 'Historique', icon: History },
   ];
 
+  const syncLabel =
+    !isOnline || syncState === 'offline'
+      ? 'Hors ligne'
+      : syncState === 'syncing'
+      ? 'Synchronisation…'
+      : syncState === 'synced'
+      ? 'Cloud synchronisé'
+      : syncState === 'error'
+      ? 'Synchro à réessayer'
+      : 'Sauvegarde locale';
+
+  const activeTabLabel =
+    navItems.find((n) => n.id === activeTab)?.label || 'Tableau de bord';
+
   return (
     <>
       <ServiceWorkerRegistrar />
-      <div className="relative mx-auto flex min-h-screen w-full max-w-[480px] bg-[#fafafa] lg:max-w-[1360px] lg:gap-6 lg:px-6 lg:py-5">
-        {/* Desktop Sidebar Rail */}
-        <aside className="hidden lg:sticky lg:top-5 lg:flex lg:h-[calc(100vh-40px)] lg:w-[232px] lg:shrink-0 lg:flex-col lg:justify-between">
+      <div className="relative mx-auto flex min-h-screen w-full max-w-[480px] bg-[#f5f5f2] lg:max-w-[1440px] lg:gap-0 lg:px-0 lg:py-0">
+        {/* Desktop Flagship SaaS Sidebar */}
+        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[248px] lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-[#171715]/[0.08] lg:bg-white lg:p-3.5">
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5 px-1">
-              <BrandLogo size={32} />
-              <div>
-                <p className="text-[17px] font-extrabold tracking-[-0.025em] text-[#171717]">
+            <div className="flex items-center justify-between px-2 pt-0.5">
+              <Link to="/?home=1" className="flex items-center gap-2.5">
+                <BrandLogo size={26} />
+                <span className="text-[16px] font-extrabold tracking-[-0.025em] text-[#171715]">
                   Zando
-                </p>
-                <p className="text-[11px] font-medium text-[#666666]">
-                  Plan {data.settings.plan === 'pro' ? 'Pro' : 'Gratuit'}
-                </p>
-              </div>
+                </span>
+              </Link>
+              <span className="font-mono text-[10.5px] font-medium text-[#8f8d87]">
+                {data.settings.plan === 'pro' ? 'Pro' : 'Gratuit'}
+              </span>
             </div>
 
             <button
               type="button"
               onClick={() => setSwitcherOpen(true)}
-              className="bia-card flex min-h-[54px] w-full items-center justify-between gap-2 bg-white px-3.5 py-2.5 text-left transition hover:bg-[#fafafa]"
+              className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-lg border border-[#171715]/10 bg-[#f7f7f4] px-3 py-2 text-left transition hover:bg-[#efefeb]"
             >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Store className="h-4 w-4 shrink-0 text-[#1f5a38]" />
+              <div className="flex min-w-0 items-center gap-2">
+                <Store className="h-4 w-4 shrink-0 text-[#3D7A3E]" />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-extrabold text-[#171717]">
+                  <p className="truncate text-[13px] font-bold text-[#171715]">
                     {data.settings.shopName || 'Ma boutique'}
                   </p>
-                  <p className="truncate text-[11px] font-semibold text-[#666666]">
+                  <p className="truncate text-[11px] text-[#5f5e59]">
                     {data.settings.city || 'Niamey'}
                   </p>
                 </div>
               </div>
-              <ChevronDown className="h-4 w-4 shrink-0 text-[#666666]" />
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8f8d87]" />
             </button>
 
-            <nav aria-label="Menu principal" className="space-y-1.5">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveTab(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-[13.5px] font-semibold transition ${
-                      active
-                        ? 'bg-[#171717] text-white'
-                        : 'text-[#666666] hover:bg-white hover:text-[#171717]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="h-4 w-4" />
-                      <span>{item.label}</span>
-                    </span>
-                    {typeof item.badge === 'number' && item.badge > 0 && (
-                      <span
-                        className={`font-mono text-[11.5px] font-semibold tabular-nums ${
-                          active ? 'text-white/85' : 'text-[#b42318]'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          <div className="space-y-2">
             <button
               type="button"
               onClick={() => handleOpenChat()}
-              className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-[#1f5a38]/20 bg-[#eef4ed] px-3.5 text-[13.5px] font-semibold text-[#171717] transition hover:bg-[#e4eee2]"
+              className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg border border-[#171715]/10 bg-white px-2.5 text-[12.5px] text-[#8f8d87] transition hover:border-[#3D7A3E]/30 hover:text-[#171715]"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Search className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Dicter ou chercher…</span>
+              </span>
+              <span className="shrink-0 rounded border border-[#171715]/10 bg-[#f5f5f2] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#5f5e59]">
+                ⌘K
+              </span>
+            </button>
+
+            <div className="space-y-1">
+              <p className="px-2.5 text-[11px] font-medium text-[#8f8d87]">
+                Gestion
+              </p>
+              <nav aria-label="Menu principal" className="space-y-0.5">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      aria-current={active ? 'page' : undefined}
+                      className={`flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 text-[13.5px] transition ${
+                        active
+                          ? 'bg-[#eff4ee] font-semibold text-[#171715]'
+                          : 'font-medium text-[#5f5e59] hover:bg-[#f5f5f2] hover:text-[#171715]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon
+                          className={`h-4 w-4 ${
+                            active ? 'text-[#3D7A3E]' : 'text-[#8f8d87]'
+                          }`}
+                        />
+                        <span>{item.label}</span>
+                      </span>
+                      {typeof item.badge === 'number' && item.badge > 0 && (
+                        <span
+                          className={`font-mono text-[11px] font-semibold tabular-nums ${
+                            active ? 'text-[#3D7A3E]' : 'text-[#b42318]'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
+
+          <div className="space-y-1 border-t border-[#171715]/[0.07] pt-3">
+            {/* Calm Cloud Sync Indicator */}
+            <button
+              type="button"
+              onClick={() => {
+                if (syncState === 'error') refresh(true);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3]"
+            >
+              {syncState === 'syncing' ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#3D7A3E]" />
+              ) : !isOnline || syncState === 'offline' ? (
+                <CloudOff className="h-3.5 w-3.5 shrink-0 text-[#b42318]" />
+              ) : syncState === 'error' ? (
+                <CloudOff className="h-3.5 w-3.5 shrink-0 text-[#9a5b13]" />
+              ) : (
+                <Cloud className="h-3.5 w-3.5 shrink-0 text-[#3D7A3E]" />
+              )}
+              <span className="truncate">{syncLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleOpenChat()}
+              className="flex min-h-[40px] w-full items-center justify-between rounded-lg border border-[#3D7A3E]/25 bg-[#eef4ed] px-3 text-[13px] font-semibold text-[#3D7A3E] transition hover:bg-[#e1ede0]"
             >
               <span className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-[#1f5a38]" />
+                <MessageSquare className="h-4 w-4" />
                 <span>Assistant vocal</span>
               </span>
-              <Mic className="h-4 w-4 text-[#1f5a38]" />
+              <Mic className="h-3.5 w-3.5" />
             </button>
+            <Link
+              to="/installer"
+              className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
+            >
+              <Download className="h-3.5 w-3.5 text-[#3D7A3E]" />
+              <span>Installer l&apos;app</span>
+            </Link>
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border border-black/[0.08] bg-white px-3.5 text-[13.5px] font-semibold text-[#171717] transition hover:bg-[#f5f5f5]"
+              className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
             >
-              <Settings className="h-4 w-4 text-[#666666]" />
-              <span>Compte & Paramètres</span>
+              <Settings className="h-3.5 w-3.5" />
+              <span>Compte &amp; Paramètres</span>
             </button>
             <Link
               to="/?home=1"
-              className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3.5 text-[12.5px] font-medium text-[#666666] transition hover:bg-white hover:text-[#171717]"
+              className="flex min-h-[34px] w-full items-center gap-2 rounded-lg px-3 text-[12px] font-medium text-[#9b9a97] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Retour à l&apos;accueil</span>
@@ -611,80 +742,162 @@ export function BoutiqueApp() {
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Offline status strip */}
           {!isOnline && (
-            <div className="flex items-center justify-center gap-2 rounded-b-2xl bg-[#fbe3d8] px-4 py-2 text-xs font-bold text-[#b93815] lg:mb-3 lg:rounded-2xl">
+            <div className="mx-4 mt-3 flex items-center justify-center gap-2 rounded-xl border border-[#b42318]/20 bg-[#fdf4f3] px-4 py-2 text-xs font-semibold text-[#b42318] lg:mx-0 lg:mt-0 lg:mb-3">
               <WifiOff className="h-3.5 w-3.5 shrink-0" />
-              <span>Hors ligne — vos données sont disponibles</span>
+              <span>Hors ligne — vos données restent enregistrées sur cet appareil</span>
             </div>
           )}
 
-          {/* Header */}
-          <header className="flex items-center justify-between gap-3 px-4 pb-3 pt-5 lg:px-0 lg:pt-1">
-            <div className="min-w-0">
+          {/* PWA Install / Update Banner */}
+          {(pwa.needRefresh ||
+            (!pwa.isInstalled &&
+              !pwa.bannerDismissed &&
+              (pwa.isInstallable || pwa.isIOS))) && (
+            <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#37352f]/10 bg-white px-4 py-2.5 lg:mx-0 lg:mt-0 lg:mb-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef4ed] text-[#3D7A3E]">
+                  {pwa.needRefresh ? (
+                    <RefreshCw className="h-4 w-4" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-[#23221f]">
+                    {pwa.needRefresh
+                      ? 'Mise à jour Zando prête'
+                      : 'Installer Zando sur cet appareil'}
+                  </p>
+                  <p className="truncate text-[11px] text-[#6b6963]">
+                    {pwa.needRefresh
+                      ? 'Rechargez pour profiter des dernières améliorations.'
+                      : 'Accès direct sans navigateur et mode hors ligne.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <PWAInstallButton compact />
+                {!pwa.needRefresh && (
+                  <button
+                    type="button"
+                    onClick={pwa.dismissBanner}
+                    aria-label="Masquer"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-[#9b9a97] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Unified Workspace Header (SaaS Topbar on Desktop, Brand Header on Mobile) */}
+          <header className="flex items-center justify-between gap-3 px-4 pb-3 pt-4 lg:sticky lg:top-0 lg:z-30 lg:h-[60px] lg:border-b lg:border-[#171715]/[0.08] lg:bg-white/90 lg:px-7 lg:py-0 lg:backdrop-blur-md">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BrandLogo size={32} className="lg:hidden" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSwitcherOpen(true)}
+                    className="group inline-flex max-w-full items-center gap-1.5 text-left"
+                    aria-label="Changer de boutique"
+                  >
+                    <h1 className="truncate text-[19px] font-extrabold tracking-[-0.02em] text-[#171715] lg:text-[15px] lg:font-bold">
+                      {data.settings.shopName || 'Ma boutique'}
+                    </h1>
+                    <ChevronDown className="h-4 w-4 shrink-0 text-[#8f8d87] transition group-hover:text-[#3D7A3E] lg:hidden" />
+                  </button>
+                  <span className="hidden text-[#b8b6af] lg:inline">/</span>
+                  <span className="hidden truncate text-[14.5px] font-medium text-[#5f5e59] lg:inline">
+                    {activeTabLabel}
+                  </span>
+                </div>
+                <p className="truncate text-[12px] font-medium text-[#5f5e59] lg:hidden">
+                  {formatFrenchHeaderDate()} · {data.settings.city || 'Niamey'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2.5">
+              <span className="hidden text-[12px] text-[#8f8d87] lg:inline">
+                {formatFrenchHeaderDate()}
+              </span>
               <button
                 type="button"
-                onClick={() => setSwitcherOpen(true)}
-                className="group inline-flex max-w-full items-center gap-1.5 text-left lg:cursor-pointer"
-                aria-label="Changer de boutique"
+                onClick={() => handleOpenChat({ startVoice: true })}
+                className="hidden min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] lg:inline-flex"
               >
-                <h1 className="truncate text-[22px] font-extrabold tracking-[-0.02em] text-[#141414] lg:text-[26px]">
-                  Bonjour, {data.settings.shopName || 'ma boutique'}
-                </h1>
-                <ChevronDown className="h-4 w-4 shrink-0 text-[#141414]/45 transition group-hover:text-[#3d7a3e] lg:hidden" />
+                <Mic className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                <span>Dicter</span>
               </button>
-              <p className="text-sm font-medium text-[#141414]/60">
-                {formatFrenchHeaderDate()} · {data.settings.city || 'Niamey'}
-              </p>
+              <button
+                type="button"
+                onClick={() => setQuickSaleOpen(true)}
+                className="hidden min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030] lg:inline-flex"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Nouvelle vente</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="Ouvrir les paramètres"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#171715]/12 bg-white text-[#171715] transition hover:bg-[#efefeb] lg:hidden"
+              >
+                <Settings className="h-4.5 w-4.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="Ouvrir les paramètres"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/85 text-[#141414] shadow-sm transition hover:bg-white active:scale-95 lg:hidden"
-            >
-              <Settings className="h-5 w-5" />
-            </button>
           </header>
 
-          {/* Scrollable Content */}
-          <main className="flex-1 px-4 pb-[156px] lg:px-0 lg:pb-10">
-            {activeTab === 'dashboard' && (
-              <DashboardView
-                data={data}
-                queuedCount={queuedCount}
-                onNavigateTab={setActiveTab}
-                onRecordCustomerPayment={handleRecordCustomerPayment}
-                onOpenQuickSale={() => setQuickSaleOpen(true)}
-                onOpenQuickPurchase={() => setQuickPurchaseOpen(true)}
-                onOpenAddExpense={() => setExpenseOpen(true)}
-                onOpenChat={handleOpenChat}
-              />
-            )}
-            {activeTab === 'debts' && (
-              <DebtsView
-                data={data}
-                onAddDebt={handleAddDebt}
-                onRecordDebtPayment={handleRecordDebtPayment}
-                onRecordCustomerPayment={handleRecordCustomerPayment}
-                onUpdateCustomerPhone={handleUpdateCustomerPhone}
-              />
-            )}
-            {activeTab === 'stock' && (
-              <StockView
-                products={data.products}
-                onAddProduct={handleAddProduct}
-                onUpdateProduct={handleUpdateProduct}
-                onDeleteProduct={handleDeleteProduct}
-              />
-            )}
-            {activeTab === 'history' && (
-              <HistoryView
-                data={data}
-                onDeleteSale={handleDeleteSale}
-                onDeletePurchase={handleDeletePurchase}
-                onDeleteExpense={handleDeleteExpense}
-                onDeleteDebt={handleDeleteDebt}
-              />
-            )}
+          {/* Scrollable Content with subtle tab animation */}
+          <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-[156px] lg:px-7 lg:py-6 lg:pb-12">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {activeTab === 'dashboard' && (
+                <DashboardView
+                  data={data}
+                  queuedCount={queuedCount}
+                  onNavigateTab={setActiveTab}
+                  onRecordCustomerPayment={handleRecordCustomerPayment}
+                  onOpenQuickSale={() => setQuickSaleOpen(true)}
+                  onOpenQuickPurchase={() => setQuickPurchaseOpen(true)}
+                  onOpenAddExpense={() => setExpenseOpen(true)}
+                  onOpenChat={handleOpenChat}
+                  onLoadDemoData={handleLoadDemoData}
+                />
+              )}
+              {activeTab === 'debts' && (
+                <DebtsView
+                  data={data}
+                  onAddDebt={handleAddDebt}
+                  onRecordDebtPayment={handleRecordDebtPayment}
+                  onRecordCustomerPayment={handleRecordCustomerPayment}
+                  onUpdateCustomerPhone={handleUpdateCustomerPhone}
+                />
+              )}
+              {activeTab === 'stock' && (
+                <StockView
+                  products={data.products}
+                  onAddProduct={handleAddProduct}
+                  onUpdateProduct={handleUpdateProduct}
+                  onDeleteProduct={handleDeleteProduct}
+                />
+              )}
+              {activeTab === 'history' && (
+                <HistoryView
+                  data={data}
+                  onDeleteSale={handleDeleteSale}
+                  onDeletePurchase={handleDeletePurchase}
+                  onDeleteExpense={handleDeleteExpense}
+                  onDeleteDebt={handleDeleteDebt}
+                />
+              )}
+            </motion.div>
           </main>
         </div>
 
@@ -717,7 +930,7 @@ export function BoutiqueApp() {
           products={data.products}
           customerNames={customerNames}
           onClose={() => setQuickSaleOpen(false)}
-          onSaveSale={handleQuickSale}
+          onSaveMultiSale={handleMultiSale}
         />
 
         {/* Quick Purchase Modal */}

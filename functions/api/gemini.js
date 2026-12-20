@@ -5,7 +5,7 @@
  */
 
 const SYSTEM_INSTRUCTION =
-  "Tu es l'assistant vocal et écrit de Zando, l'application d'un petit commerçant à Niamey. Tu comprends le français simple, ainsi que des mots haoussa et zarma. Tu as deux missions : (1) Quand il décrit une opération (vente, dette/crédit, achat de marchandise, dépense de boutique comme loyer, électricité, transport, salaires, remboursement, OU ajout d'un nouveau produit au catalogue stock avec type='product'), extrais chaque action précisément. Pour type='product', remplis product (nom du produit), quantity (stock initial, 0 si non précisé), unit (sac, boîte, bouteille, bidon, paquet, litre, kg, morceau, unité...), buy_price (prix d'achat unitaire), sell_price (prix de vente unitaire), alert_threshold (seuil d'alerte bas, 5 par défaut), unit_price=sell_price, total=quantity*buy_price. Utilise l'historique récent pour comprendre les réponses courtes de suivi. IMPORTANT : ne dis JAMAIS « j'ai enregistré » dans answer ; quand intent='record', écris seulement « Voici ce que j'ai compris. Vérifiez avant d'enregistrer : » en une phrase courte. Si un montant ou un nom est ambigu, pose une seule question courte dans needs_clarification. (2) Quand il pose une question ou demande de l'aide libre (bilan de la journée, conseil commercial, idée de promotion, message poli de relance WhatsApp, plan de réapprovisionnement, comparaison de marges, calcul rapide), réponds en intent='question' de façon concise, utile et concrète (1 à 5 phrases courtes) en utilisant toujours les vrais chiffres fournis, jamais inventés. Tout montant est en FCFA. Réponds toujours en français simple.";
+  "Tu es l'assistant vocal et écrit de Zando, l'application d'un petit commerçant à Niamey. Tu comprends le français simple, ainsi que des mots haoussa et zarma. Tu as deux missions : (1) Quand il décrit une opération (vente, dette/crédit, achat de marchandise, dépense de boutique comme loyer, électricité, transport, salaires, remboursement, OU ajout d'un nouveau produit au catalogue stock avec type='product'), extrais chaque action précisément. Pour type='product', remplis product (nom du produit), quantity (stock initial, 0 si non précisé), unit (sac, boîte, bouteille, bidon, paquet, litre, kg, morceau, unité...), buy_price (prix d'achat unitaire), sell_price (prix de vente unitaire), alert_threshold (seuil d'alerte bas, 5 par défaut), unit_price=sell_price, total=quantity*buy_price. Utilise l'historique récent pour comprendre les réponses courtes de suivi. IMPORTANT : ne dis JAMAIS « j'ai enregistré » dans answer ; quand intent='record', écris seulement « Voici ce que j'ai compris. Vérifiez avant d'enregistrer : » en une phrase courte. Si un montant ou un nom est ambigu, pose une seule question courte dans needs_clarification. (2) Quand il pose une question ou demande de l'aide libre (bilan du soir / de la journée, liste de commande fournisseur / réapprovisionnement, analyse des marges et meilleures ventes, simulation de remise ou de prix, idée de promotion, message poli de relance WhatsApp avec le vrai montant dû, calcul rapide ou conseil pour augmenter le bénéfice), réponds en intent='question' de façon concise, structurée et concrète (2 à 6 phrases courtes) en utilisant toujours les vrais chiffres fournis, jamais inventés. Pour un message WhatsApp de relance, écris directement un texte prêt à envoyer. Tout montant est en FCFA. Réponds toujours en français simple.";
 
 const RESPONSE_SCHEMA = {
   type: 'object',
@@ -125,14 +125,159 @@ const VALID_EXPENSE_CATEGORIES = new Set([
   'autre',
 ]);
 
-function jsonResponse(payload, status = 200) {
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  'https://zando.rachid-rad-c17.workers.dev',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]);
+
+const MAX_TEXT_LENGTH = 2000;
+const MAX_AUDIO_BASE64_LENGTH = 6_000_000; // ~4.5 MB raw audio
+const MAX_SNAPSHOT_BYTES = 40_000;
+const MAX_HISTORY_ITEMS = 6;
+const MAX_REQUESTS_PER_HOUR = 60;
+const MAX_REQUESTS_PER_DAY = 300;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * In-memory sliding-window rate limiter keyed by authenticated user ID.
+ * Note: per-isolate on Cloudflare Workers; combine with Cloudflare Rate Limiting
+ * or KV/Durable Object for strict global multi-region enforcement.
+ */
+const userUsageMap = new Map();
+
+function checkRateLimit(userId) {
+  const now = Date.now();
+  const prev = userUsageMap.get(userId) ?? [];
+  const withinDay = prev.filter((ts) => now - ts < DAY_MS);
+  const withinHour = withinDay.filter((ts) => now - ts < HOUR_MS);
+
+  if (withinHour.length >= MAX_REQUESTS_PER_HOUR) {
+    const oldest = withinHour[0];
+    const retryAfterSec = Math.max(60, Math.ceil((HOUR_MS - (now - oldest)) / 1000));
+    userUsageMap.set(userId, withinDay);
+    return {
+      allowed: false,
+      retryAfterSec,
+      message:
+        'Limite horaire atteinte (60 demandes/heure). Attendez quelques minutes avant de réessayer.',
+    };
+  }
+
+  if (withinDay.length >= MAX_REQUESTS_PER_DAY) {
+    const oldest = withinDay[0];
+    const retryAfterSec = Math.max(60, Math.ceil((DAY_MS - (now - oldest)) / 1000));
+    userUsageMap.set(userId, withinDay);
+    return {
+      allowed: false,
+      retryAfterSec,
+      message:
+        'Limite quotidienne atteinte (300 demandes/jour). Réessayez demain.',
+    };
+  }
+
+  withinDay.push(now);
+  userUsageMap.set(userId, withinDay);
+
+  // Opportunistic cleanup so memory stays bounded
+  if (userUsageMap.size > 5000) {
+    for (const [k, timestamps] of userUsageMap.entries()) {
+      const fresh = timestamps.filter((ts) => now - ts < DAY_MS);
+      if (fresh.length === 0) userUsageMap.delete(k);
+      else userUsageMap.set(k, fresh);
+    }
+  }
+
+  return { allowed: true, retryAfterSec: 0, message: '' };
+}
+
+function resolveAllowedOrigin(request, env) {
+  const origin = request?.headers?.get('Origin')?.trim() || '';
+  if (!origin) return '';
+  if (DEFAULT_ALLOWED_ORIGINS.has(origin)) return origin;
+  const configured = env?.APP_ORIGIN ? String(env.APP_ORIGIN).trim() : '';
+  if (configured && origin === configured) return origin;
+  try {
+    const reqOrigin = new URL(request.url).origin;
+    if (origin === reqOrigin) return origin;
+  } catch {
+    // Ignore malformed URL
+  }
+  return '';
+}
+
+function buildCorsHeaders(request, env) {
+  const allowedOrigin = resolveAllowedOrigin(request, env);
+  if (!allowedOrigin) return {};
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    Vary: 'Origin',
+  };
+}
+
+function jsonResponse(payload, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...extraHeaders,
     },
   });
+}
+
+async function verifyAuthenticatedUser(request, env) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  const token = match ? match[1].trim() : '';
+  if (!token || token.length < 20 || token.length > 4096) {
+    return null;
+  }
+
+  const supabaseUrl = (env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || '')
+    .toString()
+    .trim()
+    .replace(/\/+$/, '');
+  const supabaseAnonKey = (env?.SUPABASE_ANON_KEY || env?.VITE_SUPABASE_ANON_KEY || '')
+    .toString()
+    .trim();
+
+  if (!supabaseUrl || !supabaseAnonKey || !/^https:\/\//i.test(supabaseUrl)) {
+    return null;
+  }
+
+  try {
+    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${token}`,
+      },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data.id !== 'string' || !data.id.trim()) {
+      return null;
+    }
+    return { id: data.id.trim() };
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeMoney(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(1_000_000_000, Math.round(n));
+}
+
+function sanitizeQuantity(val, fallback = 1) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.min(1_000_000, Math.round(n * 1000) / 1000);
 }
 
 function sanitizeMimeType(rawMime) {
@@ -199,40 +344,40 @@ function normalizeAIResponse(raw) {
               : 'sale';
           const quantity =
             type === 'product'
-              ? Math.max(0, Number(item.quantity) || 0)
-              : Math.max(0, Number(item.quantity) || 1);
+              ? sanitizeQuantity(item.quantity, 0)
+              : sanitizeQuantity(item.quantity, 1);
           const buy_price =
             type === 'product'
-              ? Math.max(0, Number(item.buy_price ?? item.unit_price) || 0)
+              ? sanitizeMoney(item.buy_price ?? item.unit_price)
               : null;
           const sell_price =
             type === 'product'
-              ? Math.max(0, Number(item.sell_price ?? item.unit_price) || 0)
+              ? sanitizeMoney(item.sell_price ?? item.unit_price)
               : null;
           const alert_threshold =
             type === 'product'
-              ? Math.max(0, Number(item.alert_threshold ?? 5) || 5)
+              ? Math.max(0, Math.round(Number(item.alert_threshold ?? 5) || 5))
               : null;
           const unit =
             type === 'product' && typeof item.unit === 'string' && item.unit.trim()
-              ? item.unit.trim()
+              ? item.unit.trim().slice(0, 40)
               : type === 'product'
               ? 'unité'
               : null;
           const unit_price =
             type === 'product'
-              ? sell_price || Math.max(0, Number(item.unit_price) || 0)
-              : Math.max(0, Number(item.unit_price) || 0);
+              ? sell_price || sanitizeMoney(item.unit_price)
+              : sanitizeMoney(item.unit_price);
           const total =
             type === 'product'
-              ? Math.max(0, Number(item.total) || Math.round(quantity * (buy_price || 0)))
-              : Math.max(0, Number(item.total) || Math.round(quantity * unit_price));
+              ? sanitizeMoney(item.total) || Math.round(quantity * (buy_price || 0))
+              : sanitizeMoney(item.total) || Math.round(quantity * unit_price);
           const computedUnit =
             unit_price > 0 ? unit_price : quantity > 0 ? Math.round(total / quantity) : 0;
           const paid = type === 'debt' ? false : Boolean(item.paid);
           const paid_amount =
             type === 'debt'
-              ? Math.max(0, Math.min(total, Number(item.paid_amount) || 0))
+              ? Math.min(total, sanitizeMoney(item.paid_amount))
               : paid
               ? total
               : 0;
@@ -248,7 +393,7 @@ function normalizeAIResponse(raw) {
             type,
             product:
               typeof item.product === 'string' && item.product.trim()
-                ? item.product.trim()
+                ? item.product.trim().slice(0, 120)
                 : type === 'expense'
                 ? 'Dépense boutique'
                 : 'Produit',
@@ -258,7 +403,7 @@ function normalizeAIResponse(raw) {
             paid_amount,
             customer:
               typeof item.customer === 'string' && item.customer.trim()
-                ? item.customer.trim()
+                ? item.customer.trim().slice(0, 120)
                 : null,
             paid,
             category,
@@ -512,41 +657,120 @@ async function completeJsonWithGroq({ groqKey, instructionsText }) {
   return normalizeAIResponse(parsed);
 }
 
-export async function onRequestOptions() {
+export async function onRequestOptions(context = {}) {
+  const req = context.request;
+  const env = context.env;
+  const corsHeaders = buildCorsHeaders(req, env);
   return new Response(null, {
     status: 204,
     headers: {
+      ...corsHeaders,
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Max-Age': '86400',
     },
   });
 }
 
 export async function onRequestPost(context) {
+  const corsHeaders = buildCorsHeaders(context.request, context.env);
+
   try {
+    // Strict Origin check when browser sends an Origin header
+    const originHeader = context.request.headers.get('Origin');
+    if (originHeader && !resolveAllowedOrigin(context.request, context.env)) {
+      return jsonResponse(
+        { error: 'Origine non autorisée.' },
+        403,
+        corsHeaders
+      );
+    }
+
+    // 1. Require authenticated user (reject anonymous callers with 401)
+    const authUser = await verifyAuthenticatedUser(context.request, context.env);
+    if (!authUser) {
+      return jsonResponse(
+        { error: "Connexion requise pour utiliser l'assistant Zando." },
+        401,
+        corsHeaders
+      );
+    }
+
+    // 2. Enforce per-user rate limit (60/hour, 300/day -> 429)
+    const rate = checkRateLimit(authUser.id);
+    if (!rate.allowed) {
+      return jsonResponse(
+        { error: rate.message },
+        429,
+        {
+          ...corsHeaders,
+          'Retry-After': String(rate.retryAfterSec),
+        }
+      );
+    }
+
+    // 3. Parse & strictly validate payload sizes/types
+    const contentLength = Number(context.request.headers.get('Content-Length') || 0);
+    if (Number.isFinite(contentLength) && contentLength > 9 * 1024 * 1024) {
+      return jsonResponse(
+        { error: 'Message ou enregistrement audio trop volumineux.' },
+        413,
+        corsHeaders
+      );
+    }
+
     let body;
     try {
       body = await context.request.json();
     } catch {
-      return jsonResponse({ error: 'Requête invalide. Merci de réessayer.' }, 400);
+      return jsonResponse(
+        { error: 'Requête invalide. Merci de réessayer.' },
+        400,
+        corsHeaders
+      );
     }
 
-    if (!body || typeof body !== 'object') {
-      return jsonResponse({ error: 'Requête invalide.' }, 400);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return jsonResponse({ error: 'Requête invalide.' }, 400, corsHeaders);
     }
 
     const { text, audioBase64, audioMimeType, snapshot, history } = body;
-    const userText = typeof text === 'string' ? text.trim().slice(0, 2000) : '';
-    const hasAudio =
-      typeof audioBase64 === 'string' &&
-      audioBase64.length > 0 &&
-      audioBase64.length <= 14_000_000;
+
+    if (text !== undefined && typeof text !== 'string') {
+      return jsonResponse({ error: 'Le message texte est invalide.' }, 400, corsHeaders);
+    }
+    const rawText = typeof text === 'string' ? text.trim() : '';
+    if (rawText.length > MAX_TEXT_LENGTH) {
+      return jsonResponse(
+        { error: 'Message trop long (maximum 2 000 caractères).' },
+        413,
+        corsHeaders
+      );
+    }
+    const userText = rawText;
+
+    if (audioBase64 !== undefined && typeof audioBase64 !== 'string') {
+      return jsonResponse({ error: 'Format audio invalide.' }, 400, corsHeaders);
+    }
+    const rawAudio = typeof audioBase64 === 'string' ? audioBase64.trim() : '';
+    if (rawAudio.length > MAX_AUDIO_BASE64_LENGTH) {
+      return jsonResponse(
+        { error: 'Enregistrement audio trop long (maximum 4,5 Mo).' },
+        413,
+        corsHeaders
+      );
+    }
+    if (rawAudio.length > 0 && !/^[A-Za-z0-9+/=]+$/.test(rawAudio)) {
+      return jsonResponse({ error: 'Format audio invalide.' }, 400, corsHeaders);
+    }
+    const hasAudio = rawAudio.length > 0;
     const cleanMime = sanitizeMimeType(audioMimeType);
 
     if (!userText && !hasAudio) {
       return jsonResponse(
         { error: 'Écrivez ou dictez un message pour continuer.' },
-        400
+        400,
+        corsHeaders
       );
     }
 
@@ -559,8 +783,9 @@ export async function onRequestPost(context) {
 
     if (!geminiKey && !groqKey) {
       return jsonResponse(
-        { error: "Le service IA n'est pas configuré sur le serveur pour le moment." },
-        503
+        { error: "Le service IA n'est pas disponible pour le moment." },
+        503,
+        corsHeaders
       );
     }
 
@@ -571,15 +796,12 @@ export async function onRequestPost(context) {
       try {
         whisperTranscript = await transcribeWithGroqWhisper({
           groqKey,
-          audioBase64,
+          audioBase64: rawAudio,
           mimeType: cleanMime,
         });
         transcriptionProvider = 'groq-whisper';
-      } catch (err) {
-        console.warn(
-          '[Zando /api/gemini] Groq Whisper failed, using Gemini inline audio:',
-          err instanceof Error ? err.message : String(err)
-        );
+      } catch {
+        console.warn('[Zando /api/gemini] Transcription fallback triggered');
       }
     }
 
@@ -595,7 +817,7 @@ export async function onRequestPost(context) {
               typeof h.text === 'string' &&
               h.text.trim().length > 0
           )
-          .slice(-6)
+          .slice(-MAX_HISTORY_ITEMS)
           .map((h) => ({ role: h.role, text: h.text.trim().slice(0, 400) }))
       : [];
 
@@ -606,7 +828,14 @@ export async function onRequestPost(context) {
             .join('\n')}`
         : '';
 
-    const compactSnapshot = JSON.stringify(snapshot ?? {});
+    const rawSnapshotStr = JSON.stringify(
+      snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
+        ? snapshot
+        : {}
+    );
+    const compactSnapshot =
+      rawSnapshotStr.length <= MAX_SNAPSHOT_BYTES ? rawSnapshotStr : '{}';
+
     const instructionsText = [
       `Données actuelles de la boutique (JSON) :\n${compactSnapshot}`,
       historyBlock,
@@ -624,7 +853,7 @@ export async function onRequestPost(context) {
 
     if (geminiKey) {
       const needsGeminiAudio = hasAudio && !whisperTranscript;
-      const inlineAudio = needsGeminiAudio ? audioBase64 : undefined;
+      const inlineAudio = needsGeminiAudio ? rawAudio : undefined;
 
       try {
         normalized = await callGeminiInteractions({
@@ -635,10 +864,6 @@ export async function onRequestPost(context) {
         });
       } catch (err) {
         lastError = err;
-        console.warn(
-          '[Zando /api/gemini] Interactions API failed, trying generateContent:',
-          err instanceof Error ? err.message : String(err)
-        );
         try {
           normalized = await callGeminiGenerateContent({
             apiKey: geminiKey,
@@ -671,23 +896,15 @@ export async function onRequestPost(context) {
     }
 
     if (!normalized) {
-      const msg = lastError instanceof Error ? lastError.message : String(lastError ?? '');
+      const msg = lastError instanceof Error ? lastError.message : '';
       if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
         return jsonResponse(
           {
             error:
-              "Le quota de l'IA est temporairement atteint. Attendez quelques instants puis réessayez.",
+              "Le quota de l'assistant est temporairement atteint. Attendez quelques instants puis réessayez.",
           },
-          429
-        );
-      }
-      if (/403|PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
-        return jsonResponse(
-          {
-            error:
-              "La clé d'accès IA semble invalide ou indisponible. Vérifiez la configuration.",
-          },
-          403
+          429,
+          corsHeaders
         );
       }
       return jsonResponse(
@@ -695,7 +912,8 @@ export async function onRequestPost(context) {
           error:
             "Impossible de joindre l'assistant pour le moment. Vérifiez votre connexion et réessayez.",
         },
-        502
+        502,
+        corsHeaders
       );
     }
 
@@ -703,24 +921,25 @@ export async function onRequestPost(context) {
       normalized.transcript = effectiveText;
     }
 
-    return jsonResponse({
-      ...normalized,
-      meta: {
-        provider: brainProvider,
-        transcriptionProvider,
+    return jsonResponse(
+      {
+        ...normalized,
+        meta: {
+          provider: brainProvider,
+          transcriptionProvider,
+        },
       },
-    });
-  } catch (err) {
-    console.error(
-      '[Zando /api/gemini error]:',
-      err instanceof Error ? err.message : String(err)
+      200,
+      corsHeaders
     );
+  } catch {
     return jsonResponse(
       {
         error:
-          'Impossible de joindre l’assistant pour le moment. Vérifiez votre connexion et réessayez.',
+          "Impossible de joindre l'assistant pour le moment. Vérifiez votre connexion et réessayez.",
       },
-      500
+      500,
+      corsHeaders
     );
   }
 }

@@ -19,16 +19,64 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
         async (req: IncomingMessage, res: ServerResponse) => {
           try {
             const chunks: Buffer[] = [];
+            let receivedBytes = 0;
+            const maxBytes = 9 * 1024 * 1024;
             for await (const chunk of req) {
-              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              receivedBytes += buf.length;
+              if (receivedBytes > maxBytes) {
+                res.statusCode = 413;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.end(
+                  JSON.stringify({
+                    error: 'Message ou enregistrement audio trop volumineux.',
+                  })
+                );
+                return;
+              }
+              chunks.push(buf);
             }
             const rawBody = Buffer.concat(chunks);
             const method = (req.method || 'GET').toUpperCase();
 
             const mod = await import('./functions/api/gemini.js');
+            const headers = new Headers();
+            if (typeof req.headers['content-type'] === 'string') {
+              headers.set('Content-Type', req.headers['content-type']);
+            }
+            if (typeof req.headers['authorization'] === 'string') {
+              headers.set('Authorization', req.headers['authorization']);
+            }
+            if (typeof req.headers['origin'] === 'string') {
+              headers.set('Origin', req.headers['origin']);
+            }
+
+            const workerEnv = {
+              GEMINI_API_KEY:
+                env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '',
+              GROQ_API_KEY: env.GROQ_API_KEY || process.env.GROQ_API_KEY || '',
+              SUPABASE_URL:
+                env.SUPABASE_URL ||
+                env.VITE_SUPABASE_URL ||
+                process.env.SUPABASE_URL ||
+                '',
+              SUPABASE_ANON_KEY:
+                env.SUPABASE_ANON_KEY ||
+                env.VITE_SUPABASE_ANON_KEY ||
+                process.env.SUPABASE_ANON_KEY ||
+                '',
+              APP_ORIGIN: env.APP_ORIGIN || process.env.APP_ORIGIN || '',
+            };
 
             if (method === 'OPTIONS') {
-              const out = await mod.onRequestOptions();
+              const webReq = new Request('http://localhost:3000/api/gemini', {
+                method: 'OPTIONS',
+                headers,
+              });
+              const out = await mod.onRequestOptions({
+                request: webReq,
+                env: workerEnv,
+              });
               res.statusCode = out.status;
               out.headers.forEach((v: string, k: string) => res.setHeader(k, v));
               res.end();
@@ -37,42 +85,33 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
 
             if (method !== 'POST') {
               res.statusCode = 405;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: 'Method Not Allowed' }));
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({ error: 'Méthode non autorisée.' }));
               return;
             }
 
-            const webReq = new Request('http://localhost/api/gemini', {
+            const webReq = new Request('http://localhost:3000/api/gemini', {
               method: 'POST',
-              headers: {
-                'Content-Type':
-                  (req.headers['content-type'] as string) || 'application/json',
-              },
+              headers,
               body: rawBody,
             });
 
             const out: Response = await mod.onRequestPost({
               request: webReq,
-              env: {
-                GEMINI_API_KEY:
-                  env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '',
-                GROQ_API_KEY: env.GROQ_API_KEY || process.env.GROQ_API_KEY || '',
-              },
+              env: workerEnv,
             });
 
             res.statusCode = out.status;
             out.headers.forEach((v: string, k: string) => res.setHeader(k, v));
             const text = await out.text();
             res.end(text);
-          } catch (err) {
+          } catch {
             res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
             res.end(
               JSON.stringify({
                 error:
-                  err instanceof Error
-                    ? err.message
-                    : 'Erreur interne du service IA.',
+                  "Impossible de joindre l'assistant pour le moment. Vérifiez votre connexion et réessayez.",
               })
             );
           }
@@ -93,34 +132,40 @@ export default defineConfig(({ mode }) => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
-          'apple-touch-icon.png',
+          'icone-180.png',
+          'icone-app-192.png',
+          'icone-app-512.png',
+          'logo-512.png',
           'icon.svg',
-          'images/zando-icon.jpg',
+          'og-image.png',
+          'apple-touch-icon.png',
         ],
         manifest: {
           id: '/',
           name: 'Zando — Cahier de boutique vocal',
           short_name: 'Zando',
           description:
-            'Tenez votre boutique en une phrase : produits, ventes, crédits clients, dépenses et stock en FCFA. Français, haoussa et zarma.',
+            "Parlez, l'IA range votre boutique. Produits, ventes, crédits clients, dépenses et stock en FCFA. Français, haoussa et zarma.",
           start_url: '/app',
           scope: '/',
           display: 'standalone',
           orientation: 'portrait',
-          background_color: '#faf8f5',
-          theme_color: '#171614',
+          background_color: '#E2EBC9',
+          theme_color: '#3D7A3E',
           lang: 'fr',
           categories: ['business', 'finance', 'productivity'],
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/icone-app-192.png',
               sizes: '192x192',
               type: 'image/png',
+              purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/icone-app-512.png',
               sizes: '512x512',
               type: 'image/png',
+              purpose: 'any',
             },
             {
               src: '/pwa-maskable-512x512.png',
@@ -133,6 +178,7 @@ export default defineConfig(({ mode }) => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff2}'],
+          globIgnores: ['assets/aistudio/**'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [

@@ -15,15 +15,23 @@ import {
   Check,
   Clock,
   CloudOff,
+  Copy,
+  FileDown,
+  Keyboard,
   Loader2,
+  MessageCircle,
   Mic,
   PackagePlus,
   Pencil,
+  Plus,
   Receipt,
   RefreshCw,
+  Search,
   Send,
   Square,
   Trash2,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -31,6 +39,7 @@ import type {
   AIAction,
   AIActionType,
   AIResponse,
+  ChatDataCard,
   ChatMessage,
   ChatTurnContext,
   ExpenseCategory,
@@ -39,14 +48,20 @@ import type {
 } from '@/types/shop';
 import {
   aggregateUnpaidDebts,
+  computeRestockPlan,
+  computeTodayCashIn,
+  computeTopProducts,
   computeWeeklyProfitSeries,
   detectRelevantDataCard,
   formatFCFA,
+  formatFrenchTime,
   formatUnitPlural,
+  getTodaySalesSummary,
   isLowStock,
   sortProductsByLowestStock,
 } from '@/lib/shopLogic';
 import { dataLayer } from '@/lib/dataLayer';
+import { supabaseSync } from '@/lib/supabaseSync';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -61,13 +76,14 @@ interface ChatSheetProps {
 }
 
 const SUGGESTIONS = [
-  'Nouveau produit',
-  'Bilan du jour',
+  'Bilan du soir',
+  'Liste fournisseur',
+  'Top marges',
   'Mes dettes',
-  'Mon bénéfice',
   'Stock bas',
   'Relance WhatsApp',
-  'Idée promo',
+  'Simuler promo',
+  'Nouveau produit',
 ];
 const MAX_RECORDING_SECONDS = 60;
 
@@ -91,43 +107,43 @@ function getActionMeta(type: AIActionType) {
       return {
         label: 'Dette',
         icon: Clock,
-        bg: 'bg-[#f9d9e9]',
-        text: 'text-[#9c3667]',
+        bg: 'bg-[#fdf4f3]',
+        text: 'text-[#b42318]',
       };
     case 'sale':
       return {
         label: 'Vente payée',
         icon: ArrowDownLeft,
-        bg: 'bg-[#e2ebc9]',
-        text: 'text-[#3d7a3e]',
+        bg: 'bg-[#eef4ed]',
+        text: 'text-[#3D7A3E]',
       };
     case 'purchase':
       return {
         label: 'Achat stock',
         icon: ArrowUpRight,
-        bg: 'bg-[#f9f1e8]',
-        text: 'text-[#8a5c16]',
+        bg: 'bg-[#faf6ee]',
+        text: 'text-[#9a5b13]',
       };
     case 'expense':
       return {
         label: 'Dépense',
         icon: Receipt,
-        bg: 'bg-[#f9f1e8]',
-        text: 'text-[#8a5c16]',
+        bg: 'bg-[#faf6ee]',
+        text: 'text-[#9a5b13]',
       };
     case 'debt_paid':
       return {
         label: 'Remboursement',
         icon: Check,
-        bg: 'bg-[#e2ebc9]',
-        text: 'text-[#3d7a3e]',
+        bg: 'bg-[#eef4ed]',
+        text: 'text-[#3D7A3E]',
       };
     case 'product':
       return {
         label: 'Nouveau produit',
         icon: PackagePlus,
-        bg: 'bg-[#e2ebc9]',
-        text: 'text-[#3d7a3e]',
+        bg: 'bg-[#eef4ed]',
+        text: 'text-[#3D7A3E]',
       };
   }
 }
@@ -150,6 +166,12 @@ export function ChatSheet({
   const [isFlushingQueue, setIsFlushingQueue] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
+  // New AI Chat productivity features state
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   // Voice recording state
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -167,6 +189,7 @@ export function ChatSheet({
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const lastVoiceTriggerRef = useRef<number>(0);
   const lastPromptIdRef = useRef<number>(0);
 
@@ -221,8 +244,105 @@ export function ChatSheet({
   }, []);
 
   useEffect(() => {
-    return () => stopTracks();
+    return () => {
+      stopTracks();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, [stopTracks]);
+
+  const handleCloseSheet = useCallback(() => {
+    if (isRecording && recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    } else if (isRecording) {
+      stopTracks();
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+    onClose();
+  }, [isRecording, onClose, stopTracks]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !confirmClearOpen) {
+        e.preventDefault();
+        handleCloseSheet();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, confirmClearOpen, handleCloseSheet]);
+
+  const handleCopyText = useCallback(async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  }, []);
+
+  const handleSpeakToggle = useCallback(
+    (msgId: string, text: string) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        return;
+      }
+      if (speakingMsgId === msgId) {
+        window.speechSynthesis.cancel();
+        setSpeakingMsgId(null);
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'fr-FR';
+      utterance.rate = 1.02;
+      utterance.onend = () => setSpeakingMsgId(null);
+      utterance.onerror = () => setSpeakingMsgId(null);
+      setSpeakingMsgId(msgId);
+      window.speechSynthesis.speak(utterance);
+    },
+    [speakingMsgId]
+  );
+
+  const buildWhatsAppShareUrl = useCallback(
+    (text: string): string => {
+      const lower = text.toLowerCase();
+      const matched = shopData.customers.find(
+        (c) => c.phone && c.name && lower.includes(c.name.toLowerCase())
+      );
+      const digits = (matched?.phone || '').replace(/\D/g, '');
+      return digits
+        ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+        : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    },
+    [shopData.customers]
+  );
+
+  const handleExportChat = useCallback(() => {
+    if (messages.length === 0) return;
+    const header = `Zando — Journal assistant (${shopData.settings.shopName || 'Boutique'})\nDate : ${new Date().toLocaleDateString('fr-FR')}\n${'─'.repeat(40)}\n\n`;
+    const body = messages
+      .filter((m) => m.role !== 'error')
+      .map((m) => {
+        const who = m.role === 'user' ? 'Commerçant' : 'Zando';
+        return `[${formatFrenchTime(m.timestamp)}] ${who} : ${m.text}`;
+      })
+      .join('\n\n');
+    const blob = new Blob([header + body], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `zando-assistant-${new Date().toISOString().slice(0, 10)}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [messages, shopData.settings.shopName]);
 
   useEffect(() => {
     if (open) {
@@ -323,9 +443,17 @@ export function ChatSheet({
 
       try {
         const snapshot = dataLayer.getAssistantSnapshot();
+        const accessToken = await supabaseSync.getAccessToken();
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (accessToken) {
+          headers.Authorization = `Bearer ${accessToken}`;
+        }
+
         const res = await fetch('/api/gemini', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             text: displayText || undefined,
             audioBase64: payload.audioBase64,
@@ -335,14 +463,44 @@ export function ChatSheet({
           }),
         });
 
-        const data = (await res.json()) as AIResponse & { error?: string };
+        let data: Partial<AIResponse> & { error?: string } = {};
+        try {
+          data = (await res.json()) as Partial<AIResponse> & { error?: string };
+        } catch {
+          data = {};
+        }
 
         if (!res.ok) {
-          throw new Error(
-            data.error ||
-              "Impossible de contacter l'assistant pour le moment. Réessayez."
-          );
+          const fallbackMsg =
+            res.status === 401
+              ? "Connectez-vous à votre compte Zando pour utiliser l'assistant."
+              : res.status === 429
+              ? "Limite d'appels atteinte. Réessayez plus tard."
+              : "Impossible de contacter l'assistant pour le moment. Réessayez.";
+          const errMsg = data.error || fallbackMsg;
+          const allowRetry = res.status !== 401 && res.status !== 429 && res.status !== 400 && res.status !== 413;
+          if (!payload.fromQueue) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `err-${Date.now()}`,
+                role: 'error',
+                text: errMsg,
+                timestamp: new Date().toISOString(),
+                retryPayload: allowRetry
+                  ? {
+                      text: payload.text,
+                      audioBase64: payload.audioBase64,
+                      audioMimeType: payload.audioMimeType,
+                    }
+                  : undefined,
+              },
+            ]);
+          }
+          return false;
         }
+
+        const aiData = data as AIResponse;
 
         // Mark queued bubble as sent or update live voice transcript
         if (payload.fromQueue) {
@@ -354,29 +512,29 @@ export function ChatSheet({
                 return {
                   ...m,
                   isQueued: false,
-                  text: isVoice && data.transcript ? data.transcript : m.text,
+                  text: isVoice && aiData.transcript ? aiData.transcript : m.text,
                 };
               }
               return m;
             });
           });
-        } else if (isVoice && data.transcript) {
+        } else if (isVoice && aiData.transcript) {
           setMessages((prev) =>
             prev.map((m) =>
-              m.id === userBubbleId ? { ...m, text: data.transcript } : m
+              m.id === userBubbleId ? { ...m, text: aiData.transcript } : m
             )
           );
         }
 
         const assistantId = `ast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         if (
-          data.intent === 'record' &&
-          Array.isArray(data.actions) &&
-          data.actions.length > 0
+          aiData.intent === 'record' &&
+          Array.isArray(aiData.actions) &&
+          aiData.actions.length > 0
         ) {
           setDraftActionsMap((prev) => ({
             ...prev,
-            [assistantId]: data.actions.map((a) => ({ ...a })),
+            [assistantId]: aiData.actions.map((a) => ({ ...a })),
           }));
           setMessages((prev) => [
             ...prev,
@@ -384,61 +542,62 @@ export function ChatSheet({
               id: assistantId,
               role: 'assistant',
               text:
-                data.answer ||
+                aiData.answer ||
                 "Voici ce que j'ai compris. Vérifiez avant d'enregistrer :",
               timestamp: new Date().toISOString(),
-              aiResponse: data,
+              aiResponse: aiData,
               confirmationState: 'pending',
             },
           ]);
-        } else if (data.needs_clarification || data.intent === 'unclear') {
+        } else if (aiData.needs_clarification || aiData.intent === 'unclear') {
           setMessages((prev) => [
             ...prev,
             {
               id: assistantId,
               role: 'assistant',
               text:
-                data.needs_clarification ||
-                data.answer ||
+                aiData.needs_clarification ||
+                aiData.answer ||
                 'Pouvez-vous préciser le produit, la quantité ou le montant ?',
               timestamp: new Date().toISOString(),
-              aiResponse: data,
+              aiResponse: aiData,
             },
           ]);
         } else {
           const cardKind = detectRelevantDataCard(
-            data.transcript || displayText,
-            data.answer || ''
+            aiData.transcript || displayText,
+            aiData.answer || ''
           );
+          const cardTitleMap: Record<ChatDataCard['kind'], string> = {
+            debts: 'Dettes en cours',
+            stock: 'Produits en alerte',
+            profit: 'Bénéfice sur 7 jours',
+            top_products: 'Meilleures ventes (7j)',
+            daily_summary: 'Bilan du jour',
+            restock_plan: 'Liste de commande fournisseur',
+          };
           setMessages((prev) => [
             ...prev,
             {
               id: assistantId,
               role: 'assistant',
               text:
-                data.answer || "Je n'ai pas de réponse pour cette question.",
+                aiData.answer || "Je n'ai pas de réponse pour cette question.",
               timestamp: new Date().toISOString(),
-              aiResponse: data,
+              aiResponse: aiData,
               dataCard: cardKind
                 ? {
                     kind: cardKind,
-                    title:
-                      cardKind === 'debts'
-                        ? 'Dettes en cours'
-                        : cardKind === 'stock'
-                        ? 'Produits en alerte'
-                        : 'Bénéfice sur 7 jours',
+                    title: cardTitleMap[cardKind],
                   }
                 : null,
             },
           ]);
         }
         return true;
-      } catch (err: unknown) {
+      } catch {
         const errMsg =
-          err instanceof Error
-            ? err.message
-            : 'Erreur réseau. Vérifiez votre connexion et réessayez.';
+          'Erreur réseau. Vérifiez votre connexion ou écrivez votre message au clavier.';
         if (!payload.fromQueue) {
           setMessages((prev) => [
             ...prev,
@@ -635,16 +794,18 @@ export function ChatSheet({
   const handleSuggestion = (chip: string) => {
     if (isLoading) return;
     const prompts: Record<string, string> = {
-      'Nouveau produit':
-        'Ajoute un nouveau produit : Café 250g, 12 boîtes en stock, acheté 1500 F, vendu 2000 F, alerte à 4.',
-      'Bilan du jour': 'Fais-moi un bilan court de ma boutique aujourd’hui.',
+      'Bilan du soir': 'Fais-moi un bilan court de ma boutique aujourd’hui.',
+      'Liste fournisseur':
+        'Que dois-je commander chez mon fournisseur ? Donne les quantités et le coût estimé.',
+      'Top marges': 'Quels produits me rapportent le plus cette semaine ?',
       'Mes dettes': 'Qui me doit de l’argent\u00A0?',
-      'Mon bénéfice': 'Combien j’ai gagné cette semaine\u00A0?',
       'Stock bas': 'Quels produits sont en stock bas\u00A0?',
       'Relance WhatsApp':
         'Rédige un message WhatsApp poli et court pour rappeler une dette à mon plus gros débiteur.',
-      'Idée promo':
-        'Propose une idée simple de promotion ou de lot cette semaine basée sur mon stock et mes ventes.',
+      'Simuler promo':
+        'Propose une promotion simple ou un lot rentable avec une remise de 5 à 10 % sur mon stock actuel.',
+      'Nouveau produit':
+        'Ajoute un nouveau produit : Café 250g, 12 boîtes en stock, acheté 1500 F, vendu 2000 F, alerte à 4.',
     };
     void sendToAssistant({ text: prompts[chip] || chip });
   };
@@ -728,6 +889,24 @@ export function ChatSheet({
     });
   };
 
+  const handleAddDraftAction = (msgId: string) => {
+    setDraftActionsMap((prev) => {
+      const list = [
+        ...(prev[msgId] ?? []),
+        {
+          type: 'sale' as const,
+          product: '',
+          quantity: 1,
+          unit_price: 0,
+          total: 0,
+          customer: null,
+          paid: true,
+        },
+      ];
+      return { ...prev, [msgId]: list };
+    });
+  };
+
   const handleCancelDraft = (msgId: string) => {
     setMessages((prev) =>
       prev.map((m) =>
@@ -740,29 +919,212 @@ export function ChatSheet({
     dataLayer.clearChatMessages();
     setMessages([]);
     setDraftActionsMap({});
+    setSearchQuery('');
+    setSearchOpen(false);
     setConfirmClearOpen(false);
   };
 
-  const renderDataCard = (kind: 'debts' | 'profit' | 'stock', title: string) => {
+  const formatDraftReceipt = (actions: AIAction[]): string => {
+    const lines = actions.map((a) =>
+      a.type === 'expense'
+        ? `- Dépense ${a.product} : ${formatFCFA(a.total, 'F')}`
+        : a.type === 'product'
+        ? `- Produit ${a.product} (${a.quantity} ${a.unit || 'u.'}) : ${formatFCFA(a.sell_price ?? a.unit_price, 'F')}`
+        : `- ${a.quantity}× ${a.product}${a.customer ? ` (${a.customer})` : ''} : ${formatFCFA(a.total, 'F')}`
+    );
+    const total = actions.reduce((s, a) => s + (a.total || 0), 0);
+    return `Zando · ${shopData.settings.shopName || 'Boutique'}\n${lines.join('\n')}\nTotal : ${formatFCFA(total, 'FCFA')}`;
+  };
+
+  const renderDataCard = (kind: ChatDataCard['kind'], title: string) => {
+    if (kind === 'daily_summary') {
+      const todaySales = getTodaySalesSummary(shopData.sales);
+      const cashIn = computeTodayCashIn(shopData.sales, shopData.debtPayments);
+      const unpaid = aggregateUnpaidDebts(shopData.debts);
+      const todayExpenses = shopData.expenses
+        .filter((e) => e.date.slice(0, 10) === new Date().toISOString().slice(0, 10))
+        .reduce((s, e) => s + e.amount, 0);
+      const summaryText = `Bilan du jour — ${shopData.settings.shopName || 'Boutique'}\nVentes : ${formatFCFA(todaySales.total, 'FCFA')} (${todaySales.count})\nEncaissé : ${formatFCFA(cashIn, 'FCFA')}\nDépenses : ${formatFCFA(todayExpenses, 'FCFA')}\nCrédits ouverts : ${formatFCFA(unpaid.total, 'FCFA')}`;
+      return (
+        <div className="mt-2 rounded-xl border border-[#171715]/10 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[13px] font-bold text-[#171715]">{title}</p>
+            <button
+              type="button"
+              onClick={() => void handleCopyText('daily-sum', summaryText)}
+              className="inline-flex items-center gap-1 rounded-md border border-[#171715]/10 bg-[#f5f5f2] px-2 py-1 text-[11px] font-semibold text-[#171715] transition hover:bg-[#eaeae4]"
+            >
+              {copiedId === 'daily-sum' ? (
+                <Check className="h-3 w-3 text-[#3D7A3E]" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+              <span>{copiedId === 'daily-sum' ? 'Copié' : 'Copier'}</span>
+            </button>
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+            <div className="rounded-lg bg-[#f5f5f2] p-2.5">
+              <p className="text-[11px] text-[#5f5e59]">Ventes</p>
+              <p className="font-mono text-[15px] font-bold text-[#171715] tabular-nums">
+                {formatFCFA(todaySales.total, 'F')}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#eff4ee] p-2.5">
+              <p className="text-[11px] text-[#3D7A3E]">Encaissé</p>
+              <p className="font-mono text-[15px] font-bold text-[#3D7A3E] tabular-nums">
+                {formatFCFA(cashIn, 'F')}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#faf6ee] p-2.5">
+              <p className="text-[11px] text-[#9a5b13]">Dépenses</p>
+              <p className="font-mono text-[15px] font-bold text-[#9a5b13] tabular-nums">
+                {formatFCFA(todayExpenses, 'F')}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#fdf4f3] p-2.5">
+              <p className="text-[11px] text-[#b42318]">Crédits ouverts</p>
+              <p className="font-mono text-[15px] font-bold text-[#b42318] tabular-nums">
+                {formatFCFA(unpaid.total, 'F')}
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (kind === 'top_products') {
+      const tops = computeTopProducts(shopData.sales, shopData.products, 7, 5);
+      return (
+        <div className="mt-2 rounded-xl border border-[#171715]/10 bg-white p-4">
+          <p className="text-[13px] font-bold text-[#171715]">{title}</p>
+          {tops.length === 0 ? (
+            <p className="mt-1.5 text-[12.5px] text-[#5f5e59]">
+              Aucune vente enregistrée cette semaine.
+            </p>
+          ) : (
+            <ul className="mt-2.5 space-y-2.5">
+              {tops.map((tp, idx) => (
+                <li key={tp.productName} className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
+                    <span className="truncate font-semibold text-[#171715]">
+                      <span className="mr-1.5 font-mono text-[11px] text-[#8f8d87]">
+                        0{idx + 1}
+                      </span>
+                      {tp.productName}
+                    </span>
+                    <span className="shrink-0 font-mono font-bold text-[#171715] tabular-nums">
+                      {formatFCFA(tp.revenue, 'F')}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f0efe9]">
+                    <div
+                      className={`h-full rounded-full ${
+                        idx === 0 ? 'bg-[#3D7A3E]' : 'bg-[#73a374]'
+                      }`}
+                      style={{ width: `${Math.max(10, tp.sharePercent)}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[11px] text-[#8f8d87] tabular-nums">
+                    <span>{tp.quantity} vendus</span>
+                    <span>Marge {formatFCFA(tp.margin, 'F')}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    }
+
+    if (kind === 'restock_plan') {
+      const plan = computeRestockPlan(shopData.products);
+      const orderText =
+        plan.items.length > 0
+          ? `Commande fournisseur — ${shopData.settings.shopName || 'Boutique'}\n${plan.items
+              .map((it) => `- ${it.name} : +${it.suggestedQty} ${formatUnitPlural(it.unit, it.suggestedQty)}`)
+              .join('\n')}\nBudget estimé : ${formatFCFA(plan.totalEstimatedCost, 'FCFA')}`
+          : '';
+      return (
+        <div className="mt-2 rounded-xl border border-[#3D7A3E]/20 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[13px] font-bold text-[#171715]">{title}</p>
+            {plan.items.length > 0 && (
+              <span className="font-mono text-[11.5px] font-bold text-[#3D7A3E] tabular-nums">
+                ~{formatFCFA(plan.totalEstimatedCost, 'F')}
+              </span>
+            )}
+          </div>
+          {plan.items.length === 0 ? (
+            <p className="mt-1.5 text-[12.5px] font-medium text-[#3D7A3E]">
+              Tout votre stock est au-dessus des seuils d&apos;alerte.
+            </p>
+          ) : (
+            <>
+              <ul className="mt-2 divide-y divide-[#171715]/[0.07] text-[12.5px]">
+                {plan.items.map((it) => (
+                  <li key={it.id} className="flex items-center justify-between py-1.5">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#171715]">
+                        {it.name}
+                      </p>
+                      <p className="text-[11px] text-[#8f8d87]">
+                        Reste {it.currentStock} · Commander +{it.suggestedQty}{' '}
+                        {formatUnitPlural(it.unit, it.suggestedQty)}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono font-bold text-[#171715] tabular-nums">
+                      {formatFCFA(it.estimatedCost, 'F')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText('restock', orderText)}
+                  className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#171715]/12 bg-[#f5f5f2] px-3 text-[12px] font-semibold text-[#171715] transition hover:bg-[#eaeae4]"
+                >
+                  {copiedId === 'restock' ? (
+                    <Check className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedId === 'restock' ? 'Copié !' : 'Copier'}</span>
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(orderText)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#3D7A3E] px-3 text-[12px] font-semibold text-white transition hover:bg-[#2f6030]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            </>
+          )}
+        </div>
+      );
+    }
     if (kind === 'debts') {
       const unpaid = aggregateUnpaidDebts(shopData.debts);
       return (
-        <div className="bia-card bia-card-grey mt-2 p-4">
-          <p className="text-sm font-extrabold text-[#141414]">{title}</p>
-          <p className="bia-num text-xl text-[#141414]">
+        <div className="mt-2 rounded-xl border border-[#23221f]/10 bg-white p-4">
+          <p className="text-[13px] font-bold text-[#23221f]">{title}</p>
+          <p className="mt-0.5 text-xl font-extrabold text-[#23221f] tabular-nums">
             {formatFCFA(unpaid.total, 'FCFA')}
           </p>
           {unpaid.groups.length > 0 && (
-            <ul className="mt-2 divide-y divide-[#141414]/8 text-sm">
+            <ul className="mt-2 divide-y divide-[#23221f]/[0.07] text-[13px]">
               {unpaid.groups.slice(0, 4).map((g) => (
                 <li
                   key={g.customerName}
                   className="flex items-center justify-between py-1.5"
                 >
-                  <span className="font-bold text-[#141414]">
+                  <span className="font-semibold text-[#23221f]">
                     {g.customerName}
                   </span>
-                  <span className="bia-num text-[#141414]">
+                  <span className="font-bold text-[#23221f] tabular-nums">
                     {formatFCFA(g.totalAmount, 'F')}
                   </span>
                 </li>
@@ -780,12 +1142,12 @@ export function ChatSheet({
         shopData.products
       );
       return (
-        <div className="bia-card bia-card-peach mt-2 p-4">
-          <p className="text-sm font-extrabold text-[#141414]">{title}</p>
-          <p className="bia-num text-2xl text-[#3d7a3e]">
+        <div className="mt-2 rounded-xl border border-[#3D7A3E]/20 bg-[#eef4ed] p-4">
+          <p className="text-[13px] font-bold text-[#23221f]">{title}</p>
+          <p className="mt-0.5 text-2xl font-extrabold text-[#3D7A3E] tabular-nums">
             {formatFCFA(weekly.weekProfit, 'FCFA')}
           </p>
-          <div className="mt-1.5 flex justify-between text-xs font-semibold text-[#141414]/70 tabular-nums">
+          <div className="mt-1.5 flex justify-between text-xs font-semibold text-[#23221f]/70 tabular-nums">
             <span>Marge : {formatFCFA(weekly.weekMargin, 'F')}</span>
             <span>Dépenses : {formatFCFA(weekly.weekExpenses, 'F')}</span>
           </div>
@@ -797,21 +1159,21 @@ export function ChatSheet({
       isLowStock(p)
     );
     return (
-      <div className="bia-card bia-card-grey mt-2 p-4">
-        <p className="text-sm font-extrabold text-[#141414]">{title}</p>
+      <div className="mt-2 rounded-xl border border-[#23221f]/10 bg-white p-4">
+        <p className="text-[13px] font-bold text-[#23221f]">{title}</p>
         {lowItems.length === 0 ? (
-          <p className="mt-1 text-sm font-medium text-[#3d7a3e]">
+          <p className="mt-1 text-[13px] font-medium text-[#3D7A3E]">
             Aucun produit en stock bas.
           </p>
         ) : (
-          <ul className="mt-2 divide-y divide-[#141414]/8 text-sm">
+          <ul className="mt-2 divide-y divide-[#23221f]/[0.07] text-[13px]">
             {lowItems.map((p) => (
               <li
                 key={p.id}
                 className="flex items-center justify-between py-1.5"
               >
-                <span className="font-bold text-[#141414]">{p.name}</span>
-                <span className="bia-num inline-flex items-center gap-1 text-[#b93815]">
+                <span className="font-semibold text-[#23221f]">{p.name}</span>
+                <span className="inline-flex items-center gap-1 font-bold text-[#b42318] tabular-nums">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   {p.stock} {formatUnitPlural(p.unit, p.stock)}
                 </span>
@@ -826,66 +1188,131 @@ export function ChatSheet({
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
-          initial={{ y: '100%' }}
-          animate={{ y: 0 }}
-          exit={{ y: '100%' }}
-          transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed inset-x-0 bottom-0 top-0 z-50 mx-auto flex w-full max-w-[480px] flex-col bg-[#f6f5f1] shadow-2xl lg:inset-y-5 lg:left-auto lg:right-5 lg:w-[440px] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-[#142019]/12"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Assistant Zando"
-        >
+        <>
+          <motion.div
+            key="chat-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={handleCloseSheet}
+            aria-hidden="true"
+            className="fixed inset-0 z-40 hidden bg-[#171715]/15 backdrop-blur-[1px] lg:block"
+          />
+          <motion.div
+            key="chat-panel"
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-x-0 bottom-0 top-0 z-50 mx-auto flex w-full max-w-[480px] flex-col bg-[#f7f6f3] shadow-2xl lg:inset-y-5 lg:left-auto lg:right-5 lg:w-[440px] lg:overflow-hidden lg:rounded-xl lg:border lg:border-[#23221f]/12"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Assistant Zando"
+          >
           {/* Sheet Header */}
-          <header className="flex items-center justify-between gap-2 border-b border-[#142019]/[0.09] bg-white px-4 py-3">
+          <header className="flex items-center justify-between gap-2 border-b border-[#171715]/[0.08] bg-white px-4 py-3">
             <div className="min-w-0">
-              <h2 className="truncate text-[17px] font-bold text-[#142019]">
+              <h2 className="truncate text-[16px] font-bold tracking-[-0.015em] text-[#171715]">
                 Assistant Zando
               </h2>
-              <p className="truncate text-xs font-medium text-[#142019]/60">
-                Produits, ventes, dettes et dépenses
+              <p className="truncate text-[11.5px] font-medium text-[#5f5e59]">
+                Voix, bilans, commandes &amp; WhatsApp
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               {messages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearOpen(true)}
-                  aria-label="Effacer la conversation"
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-white/80 text-[#141414]/70 shadow-sm transition hover:bg-white hover:text-[#b93815] active:scale-95"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSearchOpen((v) => !v)}
+                    aria-label="Rechercher dans le chat"
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
+                      searchOpen
+                        ? 'border-[#3D7A3E]/30 bg-[#eff4ee] text-[#3D7A3E]'
+                        : 'border-[#171715]/10 bg-[#f5f5f2] text-[#5f5e59] hover:text-[#171715]'
+                    }`}
+                  >
+                    <Search className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportChat}
+                    aria-label="Exporter la conversation"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#171715]/10 bg-[#f5f5f2] text-[#5f5e59] transition hover:text-[#171715]"
+                  >
+                    <FileDown className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearOpen(true)}
+                    aria-label="Effacer la conversation"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#171715]/10 bg-[#f5f5f2] text-[#5f5e59] transition hover:bg-[#fdf4f3] hover:text-[#b42318]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </>
               )}
               <button
                 type="button"
-                onClick={() => {
-                  if (isRecording) stopRecording();
-                  onClose();
-                }}
+                onClick={handleCloseSheet}
                 aria-label="Fermer l'assistant"
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#141414] shadow-sm active:scale-95"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#171715]/10 bg-white text-[#171715] transition hover:bg-[#efefeb]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4.5 w-4.5" />
               </button>
             </div>
           </header>
 
+          {/* In-chat Search Filter Bar */}
+          {searchOpen && (
+            <div className="flex items-center gap-2 border-b border-[#171715]/[0.07] bg-[#fafaf8] px-4 py-2">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#8f8d87]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filtrer par produit, client ou bilan..."
+                aria-label="Filtrer les messages"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-[#171715] placeholder:text-[#8f8d87] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-[11px] font-semibold text-[#5f5e59] hover:text-[#171715]"
+                >
+                  Effacer
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Offline Notice */}
           {!isOnline && (
-            <div className="flex items-center gap-2 bg-[#fbe3d8] px-4 py-2.5 text-xs font-bold text-[#b93815]">
-              <WifiOff className="h-4 w-4 shrink-0" />
-              <span>
-                Hors ligne — vos messages vocaux ou textes sont mis en attente.
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#b42318]/15 bg-[#fdf4f3] px-4 py-2.5 text-xs font-semibold text-[#b42318]">
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <WifiOff className="h-4 w-4 shrink-0" />
+                <span>
+                  Hors ligne — vos messages vocaux ou textes sont mis en attente.
+                </span>
               </span>
+              <button
+                type="button"
+                onClick={() => inputRef.current?.focus()}
+                className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-md border border-[#b42318]/25 bg-white px-2.5 text-[11px] font-semibold text-[#b42318] transition hover:bg-[#f7f6f3]"
+              >
+                <Keyboard className="h-3.5 w-3.5" />
+                <span>Écrire au clavier</span>
+              </button>
             </div>
           )}
 
           {/* Pending Offline Queue Banner */}
           {queuedItems.length > 0 && isOnline && (
-            <div className="flex items-center justify-between gap-2 bg-[#e2ebc9] px-4 py-2.5 text-xs font-bold text-[#141414]">
+            <div className="flex items-center justify-between gap-2 border-b border-[#3D7A3E]/15 bg-[#eef4ed] px-4 py-2.5 text-xs font-semibold text-[#23221f]">
               <span className="inline-flex items-center gap-1.5">
-                <CloudOff className="h-4 w-4 shrink-0 text-[#3d7a3e]" />
+                <CloudOff className="h-4 w-4 shrink-0 text-[#3D7A3E]" />
                 {queuedItems.length} message
                 {queuedItems.length > 1 ? 's' : ''} en attente
               </span>
@@ -893,7 +1320,7 @@ export function ChatSheet({
                 type="button"
                 onClick={() => void flushQueue()}
                 disabled={isFlushingQueue || isLoading}
-                className="min-h-[34px] rounded-full bg-[#3d7a3e] px-3 text-xs font-extrabold text-white disabled:opacity-60"
+                className="min-h-[32px] rounded-md bg-[#3D7A3E] px-3 text-xs font-semibold text-white disabled:opacity-60"
               >
                 {isFlushingQueue ? 'Envoi...' : 'Envoyer'}
               </button>
@@ -901,47 +1328,93 @@ export function ChatSheet({
           )}
 
           {/* Quick Suggestion Chips */}
-          <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-3">
-            {SUGGESTIONS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() => handleSuggestion(chip)}
-                className="min-h-[42px] shrink-0 whitespace-nowrap rounded-full border border-white bg-white px-4 text-sm font-bold text-[#141414] shadow-sm transition hover:bg-[#e2ebc9] active:scale-[0.98]"
-              >
-                {chip}
-              </button>
-            ))}
+          <div className="relative border-b border-[#171715]/[0.07] bg-white">
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-4 py-2.5 pr-10">
+              {SUGGESTIONS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => handleSuggestion(chip)}
+                  className="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-[#f5f5f2] px-3 text-[12px] font-semibold text-[#171715] transition hover:border-[#3D7A3E]/30 hover:bg-[#eff4ee] hover:text-[#2f6030]"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-white to-transparent"
+            />
           </div>
 
           {/* Messages Feed */}
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-3">
             {messages.length === 0 && (
-              <div className="bia-card bia-card-chartreuse mt-2 p-5">
-                <p className="text-base font-extrabold text-[#141414]">
-                  Dites-moi votre journée&nbsp;!
-                </p>
-                <p className="mt-1.5 text-sm font-medium leading-relaxed text-[#141414]/80">
-                  Par exemple : « Aujourd&apos;hui j&apos;ai vendu 3 sacs de riz
-                  à Moussa, il a payé 20 000 et le reste en dette, et j&apos;ai
-                  payé 2 500 de transport. »
-                </p>
+              <div className="space-y-3 pt-1">
+                <div className="rounded-xl border border-[#3D7A3E]/18 bg-[#eff4ee] p-4">
+                  <p className="text-[14.5px] font-bold text-[#171715]">
+                    Dites-moi votre journée&nbsp;!
+                  </p>
+                  <p className="mt-1 text-[13px] font-medium leading-relaxed text-[#5f5e59]">
+                    Par exemple : « Aujourd&apos;hui j&apos;ai vendu 3 sacs de riz
+                    à Moussa, il a payé 20 000 et le reste en dette, et j&apos;ai
+                    payé 2 500 de transport. »
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { title: 'Bilan du soir', desc: 'CA, caisse et dettes en 1 carte' },
+                    { title: 'Liste fournisseur', desc: 'Quantités & budget estimé' },
+                    { title: 'Top marges', desc: 'Produits les plus rentables' },
+                    { title: 'Relance WhatsApp', desc: 'Message prêt à envoyer' },
+                    { title: 'Lecture vocale', desc: 'Écouter chaque réponse' },
+                    { title: 'Reçu & Export', desc: 'Copier le reçu ou export .txt' },
+                  ].map((cap) => (
+                    <div
+                      key={cap.title}
+                      className="rounded-lg border border-[#171715]/[0.08] bg-white px-3 py-2.5"
+                    >
+                      <p className="text-[12px] font-semibold text-[#171715]">
+                        {cap.title}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-[#8f8d87]">
+                        {cap.desc}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
-            {messages.map((msg) => {
+            {searchQuery.trim() &&
+              messages.filter((m) =>
+                m.text.toLowerCase().includes(searchQuery.trim().toLowerCase())
+              ).length === 0 && (
+                <p className="py-8 text-center text-[13px] text-[#5f5e59]">
+                  Aucun message ne correspond à « {searchQuery.trim()} ».
+                </p>
+              )}
+
+            {messages
+              .filter(
+                (m) =>
+                  !searchQuery.trim() ||
+                  m.text.toLowerCase().includes(searchQuery.trim().toLowerCase())
+              )
+              .map((msg) => {
               if (msg.role === 'user') {
                 return (
                   <div key={msg.id} className="flex flex-col items-end">
                     <div
-                      className={`max-w-[85%] rounded-[20px] rounded-br-[6px] px-4 py-3 text-base font-medium shadow-sm ${
+                      className={`max-w-[85%] rounded-xl rounded-br-sm px-4 py-2.5 text-[14.5px] font-medium ${
                         msg.isQueued
                           ? 'bg-[#6c757d] text-white'
-                          : 'bg-[#3d7a3e] text-white'
+                          : 'bg-[#171614] text-[#f7f6f3]'
                       }`}
                     >
                       {msg.isVoice && (
-                        <span className="mb-1 flex items-center gap-1.5 text-xs font-bold text-white/85">
+                        <span className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-white/80">
                           <Mic className="h-3.5 w-3.5" />
                           {msg.isQueued
                             ? 'Audio en attente'
@@ -951,7 +1424,7 @@ export function ChatSheet({
                       <p className="leading-snug">{msg.text}</p>
                     </div>
                     {msg.isQueued && (
-                      <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#8a5c16]">
+                      <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#9a5b13]">
                         <CloudOff className="h-3 w-3" />
                         Sera envoyé dès que la connexion revient
                       </span>
@@ -963,8 +1436,8 @@ export function ChatSheet({
               if (msg.role === 'error') {
                 return (
                   <div key={msg.id} className="flex justify-start">
-                    <div className="bia-card max-w-[90%] bg-[#fbe3d8] p-4 text-[#8c2a10]">
-                      <p className="text-base font-bold leading-snug">
+                    <div className="max-w-[90%] rounded-xl border border-[#b42318]/20 bg-[#fdf4f3] p-4 text-[#8c2a10]">
+                      <p className="text-sm font-semibold leading-snug">
                         {msg.text}
                       </p>
                       {msg.retryPayload && (
@@ -976,9 +1449,9 @@ export function ChatSheet({
                               skipUserBubble: true,
                             })
                           }
-                          className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-white px-4 text-sm font-extrabold text-[#b93815] shadow-sm"
+                          className="mt-3 inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#b42318]/20 bg-white px-3.5 text-xs font-semibold text-[#b42318] transition hover:bg-[#f7f6f3]"
                         >
-                          <RefreshCw className="h-4 w-4" />
+                          <RefreshCw className="h-3.5 w-3.5" />
                           <span>Réessayer</span>
                         </button>
                       )}
@@ -997,8 +1470,54 @@ export function ChatSheet({
 
               return (
                 <div key={msg.id} className="flex flex-col items-start">
-                  <div className="max-w-[94%] rounded-[20px] rounded-bl-[6px] border border-white bg-white px-4 py-3 text-base font-medium text-[#141414] shadow-sm">
-                    <p className="leading-snug">{msg.text}</p>
+                  <div className="max-w-[94%] rounded-xl rounded-bl-sm border border-[#171715]/10 bg-white px-4 py-2.5 text-[14px] font-medium text-[#171715]">
+                    <p className="leading-relaxed whitespace-pre-line">{msg.text}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#171715]/[0.06] pt-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSpeakToggle(msg.id, msg.text)}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                          speakingMsgId === msg.id
+                            ? 'bg-[#3D7A3E] text-white'
+                            : 'bg-[#f5f5f2] text-[#5f5e59] hover:text-[#171715]'
+                        }`}
+                        aria-label={
+                          speakingMsgId === msg.id
+                            ? 'Arrêter la lecture vocale'
+                            : 'Écouter la réponse'
+                        }
+                      >
+                        {speakingMsgId === msg.id ? (
+                          <VolumeX className="h-3 w-3" />
+                        ) : (
+                          <Volume2 className="h-3 w-3" />
+                        )}
+                        <span>{speakingMsgId === msg.id ? 'Stop' : 'Écouter'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyText(msg.id, msg.text)}
+                        className="inline-flex items-center gap-1 rounded-md bg-[#f5f5f2] px-2 py-1 text-[11px] font-semibold text-[#5f5e59] transition hover:text-[#171715]"
+                      >
+                        {copiedId === msg.id ? (
+                          <Check className="h-3 w-3 text-[#3D7A3E]" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        <span>{copiedId === msg.id ? 'Copié' : 'Copier'}</span>
+                      </button>
+                      {!isConfirmCard && (
+                        <a
+                          href={buildWhatsAppShareUrl(msg.text)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md bg-[#eff4ee] px-2 py-1 text-[11px] font-semibold text-[#3D7A3E] transition hover:bg-[#e1ede0]"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
                   </div>
 
                   {msg.dataCard && (
@@ -1008,9 +1527,9 @@ export function ChatSheet({
                   )}
 
                   {isConfirmCard && (
-                    <div className="bia-card bia-card-chartreuse mt-2.5 w-full p-4">
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-extrabold text-[#141414]">
+                    <div className="mt-2 w-full rounded-xl border border-[#3D7A3E]/20 bg-[#eff4ee] p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[13.5px] font-bold text-[#171715]">
                           {msg.confirmationState === 'confirmed'
                             ? 'Enregistré dans la boutique'
                             : msg.confirmationState === 'cancelled'
@@ -1018,15 +1537,36 @@ export function ChatSheet({
                             : 'Vérifiez avant d’enregistrer'}
                         </p>
                         {msg.confirmationState === 'confirmed' && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#3d7a3e] px-2.5 py-0.5 text-xs font-bold text-white">
-                            <Check className="h-3.5 w-3.5" />
-                            Fait
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyText(
+                                  `rcpt-${msg.id}`,
+                                  formatDraftReceipt(drafts)
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-[#3D7A3E]/25 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#3D7A3E]"
+                            >
+                              {copiedId === `rcpt-${msg.id}` ? (
+                                <Check className="h-3 w-3" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>
+                                {copiedId === `rcpt-${msg.id}` ? 'Copié' : 'Reçu'}
+                              </span>
+                            </button>
+                            <span className="inline-flex items-center gap-1 rounded-md bg-[#3D7A3E] px-2 py-0.5 text-[11px] font-semibold text-white">
+                              <Check className="h-3 w-3" />
+                              Fait
+                            </span>
+                          </div>
                         )}
                       </div>
 
                       {drafts.length === 0 ? (
-                        <p className="mt-2 text-sm font-medium text-[#141414]/70">
+                        <p className="mt-2 text-sm font-medium text-[#23221f]/70">
                           Aucune opération restante.
                         </p>
                       ) : msg.confirmationState === 'editing' ? (
@@ -1034,7 +1574,7 @@ export function ChatSheet({
                           {drafts.map((action, idx) => (
                             <div
                               key={idx}
-                              className="space-y-2 rounded-2xl bg-white/95 p-3"
+                              className="space-y-2 rounded-xl border border-[#23221f]/10 bg-white p-3"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <select
@@ -1045,7 +1585,7 @@ export function ChatSheet({
                                       type: e.target.value as AIActionType,
                                     })
                                   }
-                                  className="min-h-[40px] rounded-full border border-[#141414]/15 bg-white px-3 text-sm font-bold"
+                                  className="min-h-[38px] rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] px-3 text-xs font-semibold text-[#23221f]"
                                 >
                                   <option value="sale">Vente payée</option>
                                   <option value="debt">Dette (impayé)</option>
@@ -1060,7 +1600,7 @@ export function ChatSheet({
                                     handleRemoveDraftAction(msg.id, idx)
                                   }
                                   aria-label="Retirer cette ligne"
-                                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#fbe3d8] text-[#b93815]"
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fdf4f3] text-[#b42318]"
                                 >
                                   <Trash2 className="h-4 w-4" />
                                 </button>
@@ -1078,7 +1618,7 @@ export function ChatSheet({
                                         product: e.target.value,
                                       })
                                     }
-                                    className="min-h-[42px] w-full rounded-full border border-[#141414]/15 px-3 text-sm font-semibold"
+                                    className="min-h-[40px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
                                   />
                                   <div className="grid grid-cols-2 gap-2">
                                     <select
@@ -1090,7 +1630,7 @@ export function ChatSheet({
                                             .value as ExpenseCategory,
                                         })
                                       }
-                                      className="min-h-[42px] rounded-full border border-[#141414]/15 bg-white px-3 text-sm font-semibold"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 bg-white px-3 text-sm font-medium"
                                     >
                                       {(
                                         Object.keys(
@@ -1117,7 +1657,7 @@ export function ChatSheet({
                                           ),
                                         })
                                       }
-                                      className="min-h-[42px] rounded-full border border-[#141414]/15 px-3 text-sm font-extrabold tabular-nums"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-bold tabular-nums"
                                     />
                                   </div>
                                 </>
@@ -1134,7 +1674,7 @@ export function ChatSheet({
                                           product: e.target.value,
                                         })
                                       }
-                                      className="col-span-2 min-h-[42px] rounded-full border border-[#141414]/15 px-3 text-sm font-semibold"
+                                      className="col-span-2 min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
                                     />
                                     <input
                                       type="text"
@@ -1146,12 +1686,12 @@ export function ChatSheet({
                                           unit: e.target.value,
                                         })
                                       }
-                                      className="min-h-[42px] rounded-full border border-[#141414]/15 px-3 text-sm font-semibold"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
                                     />
                                   </div>
                                   <div className="grid grid-cols-2 gap-2">
                                     <div>
-                                      <label className="mb-0.5 block px-1 text-[10px] font-bold text-[#141414]/60">
+                                      <label className="mb-0.5 block text-[11px] font-semibold text-[#5c5953]">
                                         Prix achat (F)
                                       </label>
                                       <input
@@ -1165,11 +1705,11 @@ export function ChatSheet({
                                             buy_price: Math.max(0, Number(e.target.value) || 0),
                                           })
                                         }
-                                        className="min-h-[40px] w-full rounded-full border border-[#141414]/15 px-3 text-sm font-bold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                     <div>
-                                      <label className="mb-0.5 block px-1 text-[10px] font-bold text-[#141414]/60">
+                                      <label className="mb-0.5 block text-[11px] font-semibold text-[#5c5953]">
                                         Prix vente (F)
                                       </label>
                                       <input
@@ -1185,13 +1725,13 @@ export function ChatSheet({
                                             unit_price: sp,
                                           });
                                         }}
-                                        className="min-h-[40px] w-full rounded-full border border-[#141414]/15 px-3 text-sm font-extrabold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-bold tabular-nums"
                                       />
                                     </div>
                                   </div>
                                   <div className="grid grid-cols-2 gap-2">
                                     <div>
-                                      <label className="mb-0.5 block px-1 text-[10px] font-bold text-[#141414]/60">
+                                      <label className="mb-0.5 block text-[11px] font-semibold text-[#5c5953]">
                                         Stock initial
                                       </label>
                                       <input
@@ -1205,11 +1745,11 @@ export function ChatSheet({
                                             quantity: Math.max(0, Number(e.target.value) || 0),
                                           })
                                         }
-                                        className="min-h-[40px] w-full rounded-full border border-[#141414]/15 px-3 text-sm font-bold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                     <div>
-                                      <label className="mb-0.5 block px-1 text-[10px] font-bold text-[#141414]/60">
+                                      <label className="mb-0.5 block text-[11px] font-semibold text-[#5c5953]">
                                         Seuil alerte
                                       </label>
                                       <input
@@ -1223,7 +1763,7 @@ export function ChatSheet({
                                             alert_threshold: Math.max(0, Number(e.target.value) || 0),
                                           })
                                         }
-                                        className="min-h-[40px] w-full rounded-full border border-[#141414]/15 px-3 text-sm font-bold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                   </div>
@@ -1241,7 +1781,7 @@ export function ChatSheet({
                                           product: e.target.value,
                                         })
                                       }
-                                      className="col-span-2 min-h-[42px] rounded-full border border-[#141414]/15 px-3 text-sm font-semibold"
+                                      className="col-span-2 min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
                                     />
                                     <input
                                       type="number"
@@ -1257,7 +1797,7 @@ export function ChatSheet({
                                           ),
                                         })
                                       }
-                                      className="min-h-[42px] rounded-full border border-[#141414]/15 px-3 text-sm font-semibold tabular-nums"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
                                     />
                                   </div>
 
@@ -1272,7 +1812,7 @@ export function ChatSheet({
                                           customer: e.target.value || null,
                                         })
                                       }
-                                      className="min-h-[42px] rounded-full border border-[#141414]/15 px-3 text-sm font-semibold"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
                                     />
                                     <input
                                       type="number"
@@ -1289,13 +1829,13 @@ export function ChatSheet({
                                           ),
                                         })
                                       }
-                                      className="min-h-[42px] rounded-full border border-[#141414]/15 px-3 text-sm font-extrabold tabular-nums"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-bold tabular-nums"
                                     />
                                   </div>
 
                                   {action.type === 'debt' && (
                                     <div>
-                                      <label className="mb-1 block px-1 text-[11px] font-bold text-[#141414]/65">
+                                      <label className="mb-1 block text-[11px] font-semibold text-[#5c5953]">
                                         Avance déjà payée (FCFA, optionnel)
                                       </label>
                                       <input
@@ -1317,7 +1857,7 @@ export function ChatSheet({
                                             ),
                                           })
                                         }
-                                        className="min-h-[40px] w-full rounded-full border border-[#141414]/15 px-3 text-sm font-bold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                   )}
@@ -1325,14 +1865,24 @@ export function ChatSheet({
                               )}
                             </div>
                           ))}
-                          <button
-                            type="button"
-                            onClick={() => void startRecording()}
-                            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-white/80 text-sm font-bold text-[#141414]"
-                          >
-                            <Mic className="h-4 w-4 text-[#3d7a3e]" />
-                            <span>Re-dicter</span>
-                          </button>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleAddDraftAction(msg.id)}
+                              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#3D7A3E]/25 bg-white text-xs font-semibold text-[#3D7A3E] transition hover:bg-[#eff4ee]"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>Ajouter une ligne</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void startRecording()}
+                              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#171715]/10 bg-white text-xs font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                            >
+                              <Mic className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                              <span>Re-dicter</span>
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <ul className="mt-3 space-y-2">
@@ -1349,23 +1899,23 @@ export function ChatSheet({
                             return (
                               <li
                                 key={idx}
-                                className="flex items-center justify-between gap-2.5 rounded-2xl bg-white/90 px-3 py-2.5"
+                                className="flex items-center justify-between gap-2.5 rounded-lg border border-[#23221f]/[0.08] bg-white px-3 py-2.5"
                               >
                                 <div className="flex min-w-0 items-center gap-2.5">
                                   <div
-                                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${meta.bg} ${meta.text}`}
+                                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${meta.bg} ${meta.text}`}
                                   >
                                     <Icon className="h-4 w-4" />
                                   </div>
                                   <div className="min-w-0">
-                                    <p className="truncate text-sm font-extrabold text-[#141414]">
+                                    <p className="truncate text-[13.5px] font-bold text-[#23221f]">
                                       {action.type === 'expense'
                                         ? `Dépense · ${action.product}`
                                         : action.type === 'product'
                                         ? `Produit · ${action.product}`
                                         : `${meta.label} · ${action.quantity} ${action.product}`}
                                     </p>
-                                    <p className="truncate text-xs font-semibold text-[#141414]/65">
+                                    <p className="truncate text-[12px] text-[#23221f]/60">
                                       {action.type === 'expense'
                                         ? EXPENSE_CATEGORY_LABELS[
                                             action.category || 'autre'
@@ -1391,7 +1941,7 @@ export function ChatSheet({
                                     </p>
                                   </div>
                                 </div>
-                                <span className="bia-num shrink-0 text-sm text-[#141414]">
+                                <span className="shrink-0 text-[13.5px] font-bold text-[#23221f] tabular-nums">
                                   {action.type === 'product'
                                     ? `${formatFCFA(action.sell_price ?? action.unit_price, 'F')}`
                                     : formatFCFA(action.total, 'F')}
@@ -1404,13 +1954,13 @@ export function ChatSheet({
 
                       {(msg.confirmationState === 'pending' ||
                         msg.confirmationState === 'editing') && (
-                        <div className="mt-3.5 flex flex-col gap-2">
-                          <div className="flex gap-2.5">
+                        <div className="mt-3 flex flex-col gap-2">
+                          <div className="flex gap-2">
                             <button
                               type="button"
                               onClick={() => handleConfirm(msg.id)}
                               disabled={drafts.length === 0}
-                              className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#3d7a3e] px-4 text-sm font-extrabold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-50"
+                              className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#3D7A3E] px-4 text-[13px] font-semibold text-[#f6f5f1] transition hover:bg-[#316432] disabled:opacity-50"
                             >
                               <Check className="h-4 w-4" />
                               <span>Oui, enregistrer</span>
@@ -1418,9 +1968,9 @@ export function ChatSheet({
                             <button
                               type="button"
                               onClick={() => handleToggleEdit(msg.id)}
-                              className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-full bg-white px-4 text-sm font-bold text-[#141414] shadow-sm transition active:scale-[0.98]"
+                              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#23221f]/12 bg-white px-3.5 text-[13px] font-semibold text-[#23221f] transition hover:bg-[#f7f6f3]"
                             >
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="h-3.5 w-3.5" />
                               <span>
                                 {msg.confirmationState === 'editing'
                                   ? 'Terminer'
@@ -1431,7 +1981,7 @@ export function ChatSheet({
                           <button
                             type="button"
                             onClick={() => handleCancelDraft(msg.id)}
-                            className="min-h-[36px] text-center text-xs font-bold text-[#141414]/55 hover:text-[#141414]"
+                            className="min-h-[32px] text-center text-xs font-semibold text-[#23221f]/55 hover:text-[#23221f]"
                           >
                             Annuler
                           </button>
@@ -1444,8 +1994,8 @@ export function ChatSheet({
             })}
 
             {isLoading && (
-              <div className="flex w-fit items-center gap-2.5 rounded-full bg-white px-4 py-3 text-sm font-bold text-[#141414]/75 shadow-sm">
-                <Loader2 className="h-4 w-4 animate-spin text-[#3d7a3e]" />
+              <div className="flex w-fit items-center gap-2 rounded-lg border border-[#23221f]/10 bg-white px-3.5 py-2.5 text-[13px] font-semibold text-[#23221f]/75">
+                <Loader2 className="h-4 w-4 animate-spin text-[#3D7A3E]" />
                 <span>L&apos;assistant réfléchit...</span>
               </div>
             )}
@@ -1456,26 +2006,37 @@ export function ChatSheet({
           {/* Mic Error Banner */}
           {micError && (
             <div
-              className="mx-4 mb-2 rounded-2xl bg-[#fbe3d8] px-4 py-2.5 text-sm font-bold text-[#b93815]"
+              className="mx-4 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#b42318]/20 bg-[#fdf4f3] px-3.5 py-2.5 text-xs font-semibold text-[#b42318]"
               role="alert"
             >
-              {micError}
+              <span className="min-w-0 flex-1">{micError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMicError('');
+                  inputRef.current?.focus();
+                }}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-md border border-[#b42318]/25 bg-white px-2.5 text-[11px] font-semibold text-[#b42318] transition hover:bg-[#f7f6f3]"
+              >
+                <Keyboard className="h-3.5 w-3.5" />
+                <span>Écrire au clavier</span>
+              </button>
             </div>
           )}
 
           {/* Input Composer */}
-          <div className="pb-safe bia-card-lavender border-t border-white/85 px-3 py-3">
+          <div className="pb-safe border-t border-[#23221f]/[0.09] bg-white px-3 py-3">
             {isRecording ? (
-              <div className="flex min-h-[54px] items-center justify-between gap-3 rounded-full bg-white px-4 shadow-sm">
+              <div className="flex min-h-[48px] items-center justify-between gap-3 rounded-lg border border-[#b42318]/20 bg-[#fdf4f3] px-3.5">
                 <div className="flex items-center gap-3">
                   <div className="relative flex h-4 w-4 items-center justify-center">
                     <span className="bia-mic-ring absolute inset-0 rounded-full bg-[#e11d48]" />
                     <span className="relative h-3 w-3 rounded-full bg-[#e11d48]" />
                   </div>
-                  <span className="text-base font-extrabold text-[#141414] tabular-nums">
+                  <span className="text-sm font-bold text-[#23221f] tabular-nums">
                     {formatTimer(recordSeconds)}
                   </span>
-                  <span className="text-sm font-medium text-[#141414]/65">
+                  <span className="text-xs font-medium text-[#23221f]/65">
                     {isOnline ? 'Écoute en cours...' : 'Dictée hors ligne...'}
                   </span>
                 </div>
@@ -1483,18 +2044,19 @@ export function ChatSheet({
                   type="button"
                   onClick={stopRecording}
                   aria-label="Arrêter et envoyer l'audio"
-                  className="flex h-11 items-center gap-1.5 rounded-full bg-[#e11d48] px-4 text-sm font-extrabold text-white shadow-sm active:scale-95"
+                  className="flex h-9 items-center gap-1.5 rounded-md bg-[#b42318] px-3.5 text-xs font-semibold text-white"
                 >
-                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <Square className="h-3 w-3 fill-current" />
                   <span>Stop</span>
                 </button>
               </div>
             ) : (
               <form
                 onSubmit={handleSubmitText}
-                className="flex min-h-[54px] items-center gap-1.5 rounded-full bg-white pl-4 pr-1.5 shadow-sm"
+                className="flex min-h-[48px] items-center gap-1.5 rounded-lg border border-[#23221f]/12 bg-[#f7f6f3] pl-3 pr-1.5 focus-within:border-[#3D7A3E] focus-within:bg-white"
               >
                 <input
+                  ref={inputRef}
                   type="text"
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
@@ -1504,24 +2066,24 @@ export function ChatSheet({
                       : 'Hors ligne : sera mis en attente...'
                   }
                   aria-label="Votre message à l'assistant"
-                  className="min-h-[48px] min-w-0 flex-1 bg-transparent text-base font-medium text-[#141414] placeholder:text-[#141414]/45 focus:outline-none"
+                  className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm font-medium text-[#23221f] placeholder:text-[#23221f]/45 focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!inputText.trim() || isLoading}
                   aria-label="Envoyer le message"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#3d7a3e] transition hover:bg-[#e2ebc9]/70 disabled:opacity-35"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[#3D7A3E] transition hover:bg-[#eef4ed] disabled:opacity-35"
                 >
-                  <Send className="h-5 w-5" />
+                  <Send className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => void startRecording()}
                   disabled={isLoading}
                   aria-label="Enregistrer un message vocal"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3d7a3e] text-white shadow-sm transition hover:bg-[#326633] active:scale-95 disabled:opacity-50"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#3D7A3E] text-[#f6f5f1] transition hover:bg-[#316432] disabled:opacity-50"
                 >
-                  <Mic className="h-5 w-5" />
+                  <Mic className="h-4 w-4" />
                 </button>
               </form>
             )}
@@ -1537,6 +2099,7 @@ export function ChatSheet({
             onConfirm={handleClearChat}
           />
         </motion.div>
+        </>
       )}
     </AnimatePresence>
   );

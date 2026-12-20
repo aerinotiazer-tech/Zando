@@ -1092,6 +1092,9 @@ export function BoutiqueApp() {
           settings={data.settings}
           user={user}
           shopCount={Math.max(1, shops.length)}
+          shops={shops}
+          activeShopId={activeShopId}
+          onSelectShop={handleSelectShop}
           onClose={() => setSettingsOpen(false)}
           onSaveShopSettings={handleSaveShopSettings}
           onOpenShopSwitcher={() => setSwitcherOpen(true)}

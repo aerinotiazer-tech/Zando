@@ -40,6 +40,18 @@ export function ServiceWorkerRegistrar() {
       return;
     }
 
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    const onControllerChange = () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener(
+      'controllerchange',
+      onControllerChange
+    );
+
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
@@ -50,10 +62,20 @@ export function ServiceWorkerRegistrar() {
       },
       onRegisteredSW(_swUrl, registration) {
         setPWAUpdateHandler(updateSW, registration);
+        if (registration) {
+          void registration.update().catch(() => undefined);
+        }
       },
     });
 
     setPWAUpdateHandler(updateSW);
+
+    return () => {
+      navigator.serviceWorker.removeEventListener(
+        'controllerchange',
+        onControllerChange
+      );
+    };
   }, []);
 
   return null;

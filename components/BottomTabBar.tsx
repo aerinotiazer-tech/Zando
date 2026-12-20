@@ -78,7 +78,6 @@ export function BottomTabBar({
         );
       })}
       </div>
-      </div>
     </nav>
   );
 }

@@ -22,7 +22,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { AuthUserProfile, ShopSettings } from '@/types/shop';
+import type { AuthUserProfile, ShopSettings, ShopSummary } from '@/types/shop';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import {
   getAcquisitionSourceLabel,
@@ -39,6 +39,9 @@ interface SettingsModalProps {
   settings: ShopSettings;
   user: AuthUserProfile | null;
   shopCount: number;
+  shops?: ShopSummary[];
+  activeShopId?: string;
+  onSelectShop?: (shopId: string) => void;
   onClose: () => void;
   onSaveShopSettings: (patch: {
     shopName: string;
@@ -84,6 +87,9 @@ export function SettingsModal({
   settings,
   user,
   shopCount,
+  shops = [],
+  activeShopId,
+  onSelectShop,
   onClose,
   onSaveShopSettings,
   onOpenShopSwitcher,
@@ -174,50 +180,61 @@ export function SettingsModal({
               exit={{ opacity: 0, y: 14, scale: 0.985 }}
               transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="flex h-[100dvh] w-full max-w-[820px] flex-col overflow-hidden bg-white shadow-2xl sm:h-[620px] sm:max-h-[88vh] sm:rounded-2xl sm:border sm:border-[#171715]/10"
+              className="flex h-[100dvh] w-full max-w-[840px] flex-col overflow-hidden bg-white shadow-2xl sm:h-[630px] sm:max-h-[88vh] sm:rounded-2xl sm:border sm:border-[#171715]/10"
             >
               {/* Mobile Sticky Header (Safe-Area Aware) */}
               <div className="shrink-0 border-b border-[#171715]/[0.08] bg-white pt-[env(safe-area-inset-top)] sm:hidden">
-                <div className="flex h-[56px] items-center justify-between px-4">
-                  <div className="min-w-0">
-                    <h2
-                      id="settings-title"
-                      className="truncate text-[16px] font-bold tracking-[-0.02em] text-[#171715]"
-                    >
-                      Paramètres
-                    </h2>
-                    <p className="truncate text-[11.5px] text-[#8f8d87]">
-                      {user?.email || settings.shopName}
-                    </p>
+                <div className="flex h-[58px] items-center justify-between gap-3 px-4">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#3D7A3E] text-[13px] font-bold text-white">
+                      {initialLetter}
+                    </span>
+                    <div className="min-w-0">
+                      <h2
+                        id="settings-title"
+                        className="truncate text-[16px] font-bold tracking-[-0.02em] text-[#171715]"
+                      >
+                        Paramètres
+                      </h2>
+                      <p className="truncate text-[11.5px] text-[#8f8d87]">
+                        {user?.email || settings.shopName}
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={onClose}
                     aria-label="Fermer les paramètres"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#171715]/10 bg-[#f5f5f2] text-[#171715] transition hover:bg-[#eaeae4]"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#171715]/10 bg-[#f5f5f2] text-[#171715] transition hover:bg-[#eaeae4]"
                   >
-                    <X className="h-4.5 w-4.5" />
+                    <X className="h-5 w-5" />
                   </button>
                 </div>
 
-                {/* Mobile Underlined Tab Bar */}
-                <div className="no-scrollbar flex gap-1 overflow-x-auto px-3">
+                {/* Mobile Balanced 4-Column Tab Bar (44px+ hit targets) */}
+                <div
+                  role="tablist"
+                  aria-label="Sections des paramètres"
+                  className="grid grid-cols-4 border-t border-[#171715]/[0.05] px-2"
+                >
                   {SECTIONS.map((s) => {
                     const active = section === s.id;
                     return (
                       <button
                         key={s.id}
                         type="button"
+                        role="tab"
+                        aria-selected={active}
                         onClick={() => setSection(s.id)}
-                        className={`relative shrink-0 px-3 py-2.5 text-[13px] font-semibold transition ${
+                        className={`relative flex min-h-[44px] items-center justify-center whitespace-nowrap px-1 text-[13px] font-semibold transition ${
                           active
                             ? 'text-[#171715]'
                             : 'text-[#8f8d87] hover:text-[#171715]'
                         }`}
                       >
-                        {s.shortLabel}
+                        <span>{s.shortLabel}</span>
                         {active && (
-                          <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-[#3D7A3E]" />
+                          <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-t-full bg-[#3D7A3E]" />
                         )}
                       </button>
                     );
@@ -228,7 +245,7 @@ export function SettingsModal({
               {/* Desktop Two-Pane Layout */}
               <div className="flex min-h-0 flex-1">
                 {/* Desktop Sidebar Navigation */}
-                <aside className="hidden w-[224px] shrink-0 flex-col justify-between border-r border-[#171715]/[0.08] bg-[#f7f7f4] p-4 sm:flex">
+                <aside className="hidden w-[228px] shrink-0 flex-col justify-between border-r border-[#171715]/[0.08] bg-[#f7f7f4] p-4 sm:flex">
                   <div>
                     <div className="mb-5 flex items-center gap-2.5 px-2">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#3D7A3E] text-[13px] font-bold text-white">
@@ -299,7 +316,7 @@ export function SettingsModal({
                   </div>
 
                   {/* Scrollable Panel Content */}
-                  <div className="flex-1 overflow-y-auto px-4 py-5 pb-10 sm:px-7 sm:py-6">
+                  <div className="flex-1 overflow-y-auto px-4 py-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-7 sm:py-6">
                     {section === 'general' && (
                       <form onSubmit={handleSave} className="space-y-6">
                         <div>
@@ -330,7 +347,7 @@ export function SettingsModal({
                               type="text"
                               value={nameInput}
                               onChange={(e) => setNameInput(e.target.value)}
-                              className="min-h-[38px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[13.5px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:max-w-[260px]"
+                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[14px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
                             />
                           </div>
 
@@ -351,7 +368,7 @@ export function SettingsModal({
                               type="text"
                               value={cityInput}
                               onChange={(e) => setCityInput(e.target.value)}
-                              className="min-h-[38px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[13.5px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:max-w-[260px]"
+                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[14px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
                             />
                           </div>
 
@@ -373,7 +390,7 @@ export function SettingsModal({
                               value={phoneInput}
                               onChange={(e) => setPhoneInput(e.target.value)}
                               placeholder="+227 90 00 00 00"
-                              className="min-h-[38px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[13.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:max-w-[260px]"
+                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
                             />
                           </div>
 
@@ -386,14 +403,14 @@ export function SettingsModal({
                                 Français, haoussa et zarma
                               </p>
                             </div>
-                            <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[12px] font-medium text-[#5f5e59]">
+                            <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[12px] font-medium text-[#5f5e59] tabular-nums">
                               <Globe className="h-3.5 w-3.5 text-[#8f8d87]" />
                               FCFA
                             </span>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-3">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div className="text-[12.5px]">
                             {savedToast ? (
                               <span className="inline-flex items-center gap-1.5 font-semibold text-[#3D7A3E]">
@@ -411,7 +428,7 @@ export function SettingsModal({
                           <button
                             type="submit"
                             disabled={!isDirty || !nameInput.trim()}
-                            className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#3D7A3E] px-4 text-[13px] font-semibold text-white transition hover:bg-[#2f6030] disabled:bg-[#d8d6cf] disabled:text-[#7c7a74]"
+                            className="inline-flex min-h-[44px] w-full items-center justify-center whitespace-nowrap rounded-lg bg-[#3D7A3E] px-5 text-[13.5px] font-semibold text-white transition hover:bg-[#2f6030] disabled:bg-[#d8d6cf] disabled:text-[#7c7a74] sm:min-h-[38px] sm:w-auto sm:text-[13px]"
                           >
                             Enregistrer
                           </button>
@@ -430,7 +447,8 @@ export function SettingsModal({
                               </h3>
                             </div>
                             <p className="mt-1 text-[12.5px] text-[#5f5e59]">
-                              {shopCount} boutique{shopCount > 1 ? 's' : ''} active
+                              <span className="tabular-nums">{shopCount}</span> boutique
+                              {shopCount > 1 ? 's' : ''} active
                               {shopCount > 1 ? 's' : ''} · Assistant vocal, dettes,
                               stocks et exports inclus.
                             </p>
@@ -438,21 +456,52 @@ export function SettingsModal({
                           <Link
                             to="/tarifs"
                             onClick={onClose}
-                            className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0efe9]"
+                            className="inline-flex min-h-[40px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-4 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0efe9] sm:min-h-[36px]"
                           >
                             Voir les tarifs
                           </Link>
                         </div>
 
-                        <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
-                          <div className="flex items-center justify-between gap-4 py-4">
+                        <div>
+                          <h3 className="mb-2 text-[13.5px] font-bold text-[#171715]">
+                            Inclus dans votre abonnement
+                          </h3>
+                          <dl className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07] text-[13px]">
+                            <div className="flex items-center justify-between gap-4 py-3">
+                              <dt className="text-[#8f8d87]">Boutiques actives</dt>
+                              <dd className="font-mono font-semibold text-[#171715] tabular-nums">
+                                {shopCount} / {settings.plan === 'pro' ? 'Illimité' : '2'}
+                              </dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 py-3">
+                              <dt className="text-[#8f8d87]">Assistant vocal</dt>
+                              <dd className="font-medium text-[#171715]">
+                                Français · Haoussa · Zarma
+                              </dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 py-3">
+                              <dt className="text-[#8f8d87]">Sauvegarde</dt>
+                              <dd className="font-medium text-[#171715]">
+                                {user ? 'Cloud synchronisé + hors ligne' : 'Locale hors ligne'}
+                              </dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 py-3">
+                              <dt className="text-[#8f8d87]">Exports</dt>
+                              <dd className="font-medium text-[#171715]">
+                                Ventes CSV &amp; archive JSON
+                              </dd>
+                            </div>
+                          </dl>
+                        </div>
+
+                        <div>
+                          <div className="mb-2 flex items-center justify-between gap-3">
                             <div>
-                              <p className="text-[13px] font-semibold text-[#171715]">
-                                Boutiques connectées
-                              </p>
-                              <p className="text-[11.5px] text-[#8f8d87]">
-                                Passez d&apos;un point de vente à l&apos;autre ou créez
-                                une nouvelle boutique.
+                              <h3 className="text-[13.5px] font-bold text-[#171715]">
+                                Vos points de vente
+                              </h3>
+                              <p className="text-[12px] text-[#8f8d87]">
+                                Passez d&apos;une boutique à l&apos;autre ou ajoutez-en une nouvelle.
                               </p>
                             </div>
                             <button
@@ -461,11 +510,60 @@ export function SettingsModal({
                                 onClose();
                                 onOpenShopSwitcher();
                               }}
-                              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[34px]"
                             >
                               <Store className="h-3.5 w-3.5 text-[#3D7A3E]" />
-                              <span>Gérer ({shopCount})</span>
+                              <span>Gérer / Créer</span>
                             </button>
+                          </div>
+
+                          <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
+                            {(shops.length > 0
+                              ? shops
+                              : [
+                                  {
+                                    id: activeShopId || settings.shopId || 'current',
+                                    name: settings.shopName || 'Ma boutique',
+                                    city: settings.city || 'Niamey',
+                                    plan: settings.plan || 'free',
+                                    createdAt: settings.createdAt,
+                                  },
+                                ]
+                            ).map((shop) => {
+                              const isActive =
+                                (activeShopId && shop.id === activeShopId) ||
+                                (!activeShopId && shop.name === settings.shopName);
+                              return (
+                                <button
+                                  key={shop.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (!isActive && onSelectShop) {
+                                      onSelectShop(shop.id);
+                                    }
+                                    onClose();
+                                  }}
+                                  className="flex min-h-[52px] w-full items-center justify-between gap-3 py-3 text-left transition hover:bg-[#fafaf8]"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-[13px] font-semibold text-[#171715]">
+                                      {shop.name}
+                                    </p>
+                                    <p className="truncate text-[11.5px] text-[#8f8d87]">
+                                      {shop.city || 'Niamey'} · Plan{' '}
+                                      {shop.plan === 'pro' ? 'Pro' : 'Gratuit'}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`shrink-0 text-[12px] font-semibold ${
+                                      isActive ? 'text-[#3D7A3E]' : 'text-[#8f8d87]'
+                                    }`}
+                                  >
+                                    {isActive ? 'Active' : 'Basculer'}
+                                  </span>
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
                       </div>
@@ -500,12 +598,12 @@ export function SettingsModal({
                                 </p>
                               </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-2 pl-7 sm:pl-0">
+                            <div className="flex flex-wrap shrink-0 items-center gap-2 pl-7 sm:pl-0">
                               {!pwa.isInstalled && pwa.isInstallable && (
                                 <button
                                   type="button"
                                   onClick={() => void pwa.install()}
-                                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#3D7A3E] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030] sm:min-h-[34px]"
                                 >
                                   <Download className="h-3.5 w-3.5" />
                                   <span>Installer</span>
@@ -515,7 +613,7 @@ export function SettingsModal({
                                 <button
                                   type="button"
                                   onClick={() => setShowIOSGuide(true)}
-                                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#3D7A3E] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030] sm:min-h-[34px]"
                                 >
                                   <Share className="h-3.5 w-3.5" />
                                   <span>Guide iPhone</span>
@@ -524,7 +622,7 @@ export function SettingsModal({
                               <Link
                                 to="/installer"
                                 onClick={onClose}
-                                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[34px]"
                               >
                                 <ExternalLink className="h-3.5 w-3.5 text-[#5f5e59]" />
                                 <span>Lien direct</span>
@@ -533,7 +631,7 @@ export function SettingsModal({
                           </div>
 
                           <div className="flex items-center justify-between gap-4 py-4">
-                            <div>
+                            <div className="min-w-0">
                               <p className="text-[13px] font-semibold text-[#171715]">
                                 Mises à jour de l&apos;application
                               </p>
@@ -552,7 +650,7 @@ export function SettingsModal({
                                   : void pwa.checkForUpdates()
                               }
                               disabled={pwa.checkingUpdate}
-                              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] disabled:opacity-60"
+                              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] disabled:opacity-60 sm:min-h-[34px]"
                             >
                               <RefreshCw
                                 className={`h-3.5 w-3.5 ${
@@ -577,9 +675,9 @@ export function SettingsModal({
 
                         <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
                           <div className="flex items-center justify-between gap-4 py-4">
-                            <div className="flex items-start gap-3">
+                            <div className="flex min-w-0 items-start gap-3">
                               <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
-                              <div>
+                              <div className="min-w-0">
                                 <p className="text-[13px] font-semibold text-[#171715]">
                                   Exporter les ventes (CSV)
                                 </p>
@@ -591,16 +689,16 @@ export function SettingsModal({
                             <button
                               type="button"
                               onClick={onExportCsv}
-                              className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                              className="inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[34px]"
                             >
                               Exporter
                             </button>
                           </div>
 
                           <div className="flex items-center justify-between gap-4 py-4">
-                            <div className="flex items-start gap-3">
+                            <div className="flex min-w-0 items-start gap-3">
                               <Download className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
-                              <div>
+                              <div className="min-w-0">
                                 <p className="text-[13px] font-semibold text-[#171715]">
                                   Sauvegarde complète (JSON)
                                 </p>
@@ -612,7 +710,7 @@ export function SettingsModal({
                             <button
                               type="button"
                               onClick={onExportData}
-                              className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                              className="inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[34px]"
                             >
                               Télécharger
                             </button>
@@ -649,7 +747,7 @@ export function SettingsModal({
                                 onSignOut();
                                 onClose();
                               }}
-                              className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0efe9]"
+                              className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0efe9] sm:min-h-[36px]"
                             >
                               <LogOut className="h-3.5 w-3.5 text-[#5f5e59]" />
                               <span>Déconnexion</span>
@@ -688,7 +786,7 @@ export function SettingsModal({
                                   <dt className="shrink-0 text-[#8f8d87]">
                                     Priorités
                                   </dt>
-                                  <dd className="flex flex-wrap gap-x-2 gap-y-1 text-left sm:justify-end">
+                                  <dd className="flex flex-wrap gap-x-2.5 gap-y-1 text-left sm:justify-end">
                                     {goalLabels.map((label) => (
                                       <span
                                         key={label}
@@ -719,7 +817,7 @@ export function SettingsModal({
                             <button
                               type="button"
                               onClick={() => setShowResetConfirm(true)}
-                              className="inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#b42318]/25 bg-white px-3 text-[12.5px] font-semibold text-[#b42318] transition hover:bg-[#fee4e2]"
+                              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#b42318]/25 bg-white px-3.5 text-[12.5px] font-semibold text-[#b42318] transition hover:bg-[#fee4e2] sm:min-h-[34px]"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
                               <span>Tout effacer</span>

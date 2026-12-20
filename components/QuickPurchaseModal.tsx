@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Minus, Plus, X } from 'lucide-react';
 import type { Product } from '@/types/shop';
@@ -46,6 +46,18 @@ export function QuickPurchaseModal({
       setError('');
     }
   }
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   const selectedProduct = products.find((p) => p.id === selectedProductId);
   const numericPrice = Math.max(0, Math.round(Number(unitPrice) || 0));
@@ -97,150 +109,169 @@ export function QuickPurchaseModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#171715]/35 backdrop-blur-[2px] sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="purchase-modal-title"
           onClick={onClose}
         >
           <motion.div
-            initial={{ y: 32, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 32, opacity: 0 }}
+            initial={{ y: 20, opacity: 0, scale: 0.985 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 16, opacity: 0, scale: 0.985 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] rounded-t-xl border border-[#23221f]/10 bg-[#f7f6f3] p-5 pb-7 shadow-xl sm:rounded-xl sm:p-6"
+            className="w-full max-w-[460px] overflow-hidden rounded-t-2xl border border-[#171715]/10 bg-white shadow-2xl sm:rounded-2xl"
           >
-            <div className="flex items-center justify-between gap-3">
-              <h2
-                id="purchase-modal-title"
-                className="text-xl font-extrabold tracking-[-0.02em] text-[#23221f]"
-              >
-                Approvisionner le stock
-              </h2>
+            <div className="flex items-center justify-between gap-3 border-b border-[#171715]/[0.08] px-5 py-4">
+              <div>
+                <h2
+                  id="purchase-modal-title"
+                  className="text-[16px] font-bold tracking-[-0.02em] text-[#171715]"
+                >
+                  Approvisionner le stock
+                </h2>
+                <p className="text-[12px] text-[#8f8d87]">
+                  Ajoute les quantités reçues et met à jour le coût d’achat.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23221f]/10 bg-white text-[#23221f] transition hover:bg-[#efede6]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#8f8d87] transition hover:bg-[#f5f5f2] hover:text-[#171715]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4.5 w-4.5" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
-              <div className="space-y-3 rounded-xl border border-[#23221f]/10 bg-white p-4">
+            <form onSubmit={handleSubmit} className="space-y-4 p-5">
+              <div>
+                <label
+                  htmlFor="qp-product"
+                  className="mb-1.5 block text-[12.5px] font-semibold text-[#171715]"
+                >
+                  Produit
+                </label>
+                <select
+                  id="qp-product"
+                  value={selectedProductId}
+                  onChange={(e) => handleProductChange(e.target.value)}
+                  className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] font-medium text-[#171715] focus:border-[#3D7A3E] focus:outline-none"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.stock} {formatUnitPlural(p.unit, p.stock)}) — achat {formatFCFA(p.buyPrice, 'F')}
+                    </option>
+                  ))}
+                  <option value="__custom__">+ Nouveau produit...</option>
+                </select>
+              </div>
+
+              {selectedProductId === '__custom__' && (
                 <div>
                   <label
-                    htmlFor="qp-product"
-                    className="mb-1 block text-xs font-semibold text-[#23221f]/70"
+                    htmlFor="qp-custom"
+                    className="mb-1.5 block text-[12.5px] font-semibold text-[#171715]"
                   >
-                    Produit
+                    Nom du nouveau produit
                   </label>
-                  <select
-                    id="qp-product"
-                    value={selectedProductId}
-                    onChange={(e) => handleProductChange(e.target.value)}
-                    className="min-h-[46px] w-full rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] px-3.5 text-sm font-semibold text-[#23221f] focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
-                  >
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.stock} {formatUnitPlural(p.unit, p.stock)}) — achat {formatFCFA(p.buyPrice, 'F')}
-                      </option>
-                    ))}
-                    <option value="__custom__">+ Nouveau produit...</option>
-                  </select>
+                  <input
+                    id="qp-custom"
+                    type="text"
+                    value={customProduct}
+                    onChange={(e) => {
+                      setCustomProduct(e.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="Ex : Farine, Biscuit..."
+                    autoFocus
+                    className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <span className="mb-1.5 block text-[12.5px] font-semibold text-[#171715]">
+                    Quantité
+                  </span>
+                  <div className="flex min-h-[42px] items-center justify-between rounded-lg border border-[#171715]/14 bg-[#fafaf8] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      aria-label="Diminuer la quantité"
+                      className="flex h-8 w-8 items-center justify-center rounded-md border border-[#171715]/10 bg-white text-[#171715] transition hover:bg-[#f5f5f2]"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="text-[15px] font-bold text-[#171715] tabular-nums">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuantity((q) => q + 1)}
+                      aria-label="Augmenter la quantité"
+                      className="flex h-8 w-8 items-center justify-center rounded-md bg-[#3D7A3E] text-white transition hover:bg-[#2f6030]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                {selectedProductId === '__custom__' && (
-                  <div>
-                    <label
-                      htmlFor="qp-custom"
-                      className="mb-1 block text-xs font-semibold text-[#23221f]/70"
-                    >
-                      Nom du nouveau produit
-                    </label>
-                    <input
-                      id="qp-custom"
-                      type="text"
-                      value={customProduct}
-                      onChange={(e) => setCustomProduct(e.target.value)}
-                      placeholder="Ex : Farine, Biscuit..."
-                      className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
-                    />
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="mb-1 block text-xs font-semibold text-[#23221f]/70">
-                      Quantité
-                    </span>
-                    <div className="flex min-h-[46px] items-center justify-between rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] p-1">
-                      <button
-                        type="button"
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                        aria-label="Diminuer la quantité"
-                        className="flex h-9 w-9 items-center justify-center rounded-md bg-white text-[#23221f] hover:bg-[#efede6]"
-                      >
-                        <Minus className="h-4 w-4" />
-                      </button>
-                      <span className="text-base font-extrabold text-[#23221f] tabular-nums">
-                        {quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setQuantity((q) => q + 1)}
-                        aria-label="Augmenter la quantité"
-                        className="flex h-9 w-9 items-center justify-center rounded-md bg-[#3D7A3E] text-white hover:bg-[#316432]"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="qp-price"
-                      className="mb-1 block text-xs font-semibold text-[#23221f]/70"
-                    >
-                      Prix achat (F)
-                    </label>
-                    <input
-                      id="qp-price"
-                      type="number"
-                      min={0}
-                      inputMode="numeric"
-                      value={unitPrice}
-                      onChange={(e) => setUnitPrice(e.target.value)}
-                      placeholder="0"
-                      className="min-h-[46px] w-full rounded-lg border border-[#23221f]/15 bg-[#f7f6f3] px-3.5 text-sm font-extrabold text-[#23221f] tabular-nums focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
-                    />
-                  </div>
+                <div>
+                  <label
+                    htmlFor="qp-price"
+                    className="mb-1.5 block text-[12.5px] font-semibold text-[#171715]"
+                  >
+                    Prix achat (F)
+                  </label>
+                  <input
+                    id="qp-price"
+                    type="number"
+                    min={0}
+                    inputMode="numeric"
+                    value={unitPrice}
+                    onChange={(e) => {
+                      setUnitPrice(e.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="0"
+                    className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                  />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-[#9a5b13]/20 bg-[#f9f3ea] px-4 py-3.5">
-                <span className="text-sm font-bold text-[#23221f]">
+              <div className="flex items-center justify-between rounded-xl border border-[#9a5b13]/15 bg-[#fbf6ee] px-4 py-3">
+                <span className="text-[12.5px] font-semibold text-[#5f5e59]">
                   Coût total stock
                 </span>
-                <span className="text-xl font-extrabold text-[#9a5b13] tabular-nums">
+                <span className="text-[18px] font-extrabold tracking-[-0.02em] text-[#9a5b13] tabular-nums">
                   {formatFCFA(total, 'FCFA')}
                 </span>
               </div>
 
               {error && (
-                <p className="text-sm font-semibold text-[#b42318]" role="alert">
+                <p className="text-[12.5px] font-semibold text-[#b42318]" role="alert">
                   {error}
                 </p>
               )}
 
-              <button
-                type="submit"
-                className="flex min-h-[50px] w-full items-center justify-center rounded-lg bg-[#3D7A3E] text-sm font-bold text-[#f6f5f1] transition hover:bg-[#316432] active:scale-[0.99]"
-              >
-                Ajouter au stock
-              </button>
+              <div className="flex gap-2 border-t border-[#171715]/[0.07] pt-4">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[40px] rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[40px] flex-1 rounded-lg bg-[#3D7A3E] text-[13px] font-semibold text-white transition hover:bg-[#2f6030]"
+                >
+                  Ajouter au stock
+                </button>
+              </div>
             </form>
           </motion.div>
         </motion.div>

@@ -168,12 +168,21 @@ export const supabaseSync = {
       options: {
         emailRedirectTo:
           typeof window !== 'undefined'
-            ? `${window.location.origin}/app`
+            ? `${window.location.origin}/app?welcome=1`
             : undefined,
       },
     });
     if (error) {
       throw new Error(translateAuthError(error.message));
+    }
+    if (
+      data.user &&
+      Array.isArray(data.user.identities) &&
+      data.user.identities.length === 0
+    ) {
+      throw new Error(
+        'Un compte existe déjà avec cet e-mail. Connectez-vous ou utilisez « Mot de passe oublié ».'
+      );
     }
     if (!data.session || !data.user) {
       return { user: null, needsEmailConfirm: true };
@@ -183,6 +192,28 @@ export const supabaseSync = {
       user: mapSupabaseUser(data.user),
       needsEmailConfirm: false,
     };
+  },
+
+  async resendConfirmation(email: string): Promise<void> {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error(translateAuthError('SUPABASE_NOT_CONFIGURED'));
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) {
+      throw new Error('Entrez votre adresse e-mail.');
+    }
+    const { error } = await sb.auth.resend({
+      type: 'signup',
+      email: cleanEmail,
+      options: {
+        emailRedirectTo:
+          typeof window !== 'undefined'
+            ? `${window.location.origin}/app?welcome=1`
+            : undefined,
+      },
+    });
+    if (error) {
+      throw new Error(translateAuthError(error.message));
+    }
   },
 
   async saveOnboardingProfile(
@@ -286,33 +317,100 @@ export const supabaseSync = {
     }));
   },
 
+  async createShopStrict(
+    ownerId: string,
+    name: string,
+    city = 'Niamey',
+    phone?: string
+  ): Promise<{ shop: ShopSummary | null; error?: string }> {
+    const sb = getSupabaseClient();
+    if (!sb) {
+      return { shop: null, error: 'Client Supabase non configuré.' };
+    }
+    try {
+      const { data: sessionData } = await sb.auth.getSession();
+      const activeOwnerId = sessionData.session?.user?.id || ownerId;
+      if (!isUuid(activeOwnerId)) {
+        return {
+          shop: null,
+          error: 'Session expirée. Déconnectez-vous puis reconnectez-vous.',
+        };
+      }
+      const { data, error } = await sb
+        .from('shops')
+        .insert({
+          owner_id: activeOwnerId,
+          name: name.trim().slice(0, 120) || 'Ma boutique',
+          city: city.trim().slice(0, 80) || 'Niamey',
+          phone: phone?.trim().slice(0, 32) || null,
+        })
+        .select('id, name, city, phone, plan, created_at')
+        .single();
+
+      if (error || !data) {
+        const msg = (error?.message || '').toLowerCase();
+        const code = error?.code || '';
+        if (
+          code === '42P01' ||
+          msg.includes('does not exist') ||
+          msg.includes('schema cache')
+        ) {
+          return {
+            shop: null,
+            error:
+              'Table « shops » absente dans Supabase. Exécutez le script SQL (supabase/schema.sql) dans Supabase → SQL Editor.',
+          };
+        }
+        if (code === '42501' || msg.includes('row-level security')) {
+          return {
+            shop: null,
+            error:
+              'Permission Supabase refusée (RLS). Exécutez le script supabase/schema.sql puis reconnectez-vous.',
+          };
+        }
+        if (msg.includes('jwt') || msg.includes('token')) {
+          return {
+            shop: null,
+            error: 'Session expirée. Reconnectez-vous puis réessayez.',
+          };
+        }
+        return {
+          shop: null,
+          error: error?.message
+            ? `Erreur serveur Supabase : ${error.message}`
+            : 'Impossible de créer la boutique sur Supabase.',
+        };
+      }
+
+      return {
+        shop: {
+          id: String(data.id),
+          name: String(data.name),
+          city: String(data.city || 'Niamey'),
+          phone: data.phone ? String(data.phone) : undefined,
+          plan: data.plan === 'pro' ? 'pro' : 'free',
+          createdAt: String(data.created_at),
+        },
+      };
+    } catch (err) {
+      return {
+        shop: null,
+        error:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Impossible de joindre Supabase. Vérifiez votre connexion.',
+      };
+    }
+  },
+
   async createShop(
     ownerId: string,
     name: string,
     city = 'Niamey',
     phone?: string
   ): Promise<ShopSummary | null> {
-    const sb = getSupabaseClient();
-    if (!sb || !isUuid(ownerId)) return null;
-    const { data, error } = await sb
-      .from('shops')
-      .insert({
-        owner_id: ownerId,
-        name: name.trim().slice(0, 120) || 'Ma boutique',
-        city: city.trim().slice(0, 80) || 'Niamey',
-        phone: phone?.trim().slice(0, 32) || null,
-      })
-      .select('id, name, city, phone, plan, created_at')
-      .single();
-    if (error || !data) return null;
-    return {
-      id: String(data.id),
-      name: String(data.name),
-      city: String(data.city || 'Niamey'),
-      phone: data.phone ? String(data.phone) : undefined,
-      plan: data.plan === 'pro' ? 'pro' : 'free',
-      createdAt: String(data.created_at),
-    };
+    const res = await this.createShopStrict(ownerId, name, city, phone);
+    return res.shop;
   },
 
   async loadShopSnapshot(shop: ShopSummary): Promise<ShopDataSnapshot | null> {

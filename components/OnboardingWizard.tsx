@@ -38,6 +38,7 @@ import { BrandLogo } from './BrandLogo';
 
 interface OnboardingWizardProps {
   userEmail?: string;
+  welcomeNotice?: string;
   initialShopName?: string;
   initialCity?: string;
   onComplete: (payload: {
@@ -61,6 +62,7 @@ const BUSINESS_ICONS: Record<BusinessType, typeof Store> = {
 
 export function OnboardingWizard({
   userEmail,
+  welcomeNotice,
   initialShopName = '',
   initialCity = 'Niamey',
   onComplete,
@@ -189,7 +191,16 @@ export function OnboardingWizard({
       </header>
 
       {/* Main Step Container */}
-      <main className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-center px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-center px-4 pt-6 pb-24 sm:px-6 sm:py-10">
+        {welcomeNotice && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-2.5 rounded-xl border border-[#3D7A3E]/25 bg-[#eff4ee] px-4 py-3 text-[13px] font-semibold text-[#2f6030]"
+          >
+            <Check className="h-4 w-4 shrink-0" />
+            <span>{welcomeNotice}</span>
+          </div>
+        )}
         {userEmail && (
           <p className="mb-3 text-[12px] font-medium text-[#8f8d87]">
             Connecté en tant que{' '}

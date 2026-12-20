@@ -45,8 +45,30 @@ export function WelcomeScreen({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [awaitingConfirm, setAwaitingConfirm] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+
+  const handleResendConfirmation = async () => {
+    if (!email.trim() || resending) return;
+    setError('');
+    setResending(true);
+    try {
+      await supabaseSync.resendConfirmation(email.trim());
+      setNotice(
+        'Nouvel e-mail de confirmation envoyé. Pensez aussi à vérifier vos courriers indésirables (spam).'
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de renvoyer l’e-mail pour le moment.'
+      );
+    } finally {
+      setResending(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -96,8 +118,9 @@ export function WelcomeScreen({
         } else {
           const res = await onAuthSignUp(email.trim(), password);
           if (res.needsEmailConfirm) {
+            setAwaitingConfirm(true);
             setNotice(
-              'Compte créé ! Vérifiez votre boîte e-mail et cliquez sur le lien pour continuer la configuration.'
+              'Compte créé ! Vérifiez votre boîte de réception et vos spams, puis cliquez sur le lien pour continuer.'
             );
           }
         }
@@ -200,6 +223,7 @@ export function WelcomeScreen({
                 type="button"
                 onClick={() => {
                   setAuthTab('signup');
+                  setAwaitingConfirm(false);
                   setError('');
                   setNotice('');
                 }}
@@ -215,6 +239,7 @@ export function WelcomeScreen({
                 type="button"
                 onClick={() => {
                   setAuthTab('signin');
+                  setAwaitingConfirm(false);
                   setError('');
                   setNotice('');
                 }}
@@ -335,11 +360,23 @@ export function WelcomeScreen({
             )}
             {notice && (
               <div
-                className="flex items-start gap-2 rounded-lg border border-[#3D7A3E]/25 bg-[#eff4ee] px-3.5 py-2.5 text-[13px] font-medium text-[#2f6030]"
+                className="space-y-2 rounded-lg border border-[#3D7A3E]/25 bg-[#eff4ee] px-3.5 py-2.5 text-[13px] font-medium text-[#2f6030]"
                 role="status"
               >
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{notice}</span>
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{notice}</span>
+                </div>
+                {awaitingConfirm && authTab === 'signup' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleResendConfirmation()}
+                    disabled={resending}
+                    className="ml-6 text-[12.5px] font-semibold text-[#1f4d20] underline underline-offset-2 hover:text-[#171715] disabled:opacity-50"
+                  >
+                    {resending ? 'Envoi en cours…' : 'Renvoyer l’e-mail de confirmation'}
+                  </button>
+                )}
               </div>
             )}
 

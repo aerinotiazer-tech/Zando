@@ -189,26 +189,43 @@ alter table public.chat_messages enable row level security;
 alter table public.shop_notifications enable row level security;
 alter table public.ai_usage_logs enable row level security;
 
+drop policy if exists "shops_select_member" on public.shops;
 create policy "shops_select_member" on public.shops for select using (public.is_shop_member(id));
+drop policy if exists "shops_insert_owner" on public.shops;
 create policy "shops_insert_owner" on public.shops for insert with check (owner_id = auth.uid());
+drop policy if exists "shops_update_owner" on public.shops;
 create policy "shops_update_owner" on public.shops for update using (owner_id = auth.uid());
+drop policy if exists "shops_delete_owner" on public.shops;
 create policy "shops_delete_owner" on public.shops for delete using (owner_id = auth.uid());
 
+drop policy if exists "members_select" on public.shop_members;
 create policy "members_select" on public.shop_members for select using (public.is_shop_member(shop_id));
+drop policy if exists "members_manage_owner" on public.shop_members;
 create policy "members_manage_owner" on public.shop_members for all using (
   exists (select 1 from public.shops s where s.id = shop_id and s.owner_id = auth.uid())
 );
 
+drop policy if exists "products_rw" on public.products;
 create policy "products_rw" on public.products for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "customers_rw" on public.customers;
 create policy "customers_rw" on public.customers for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "sales_rw" on public.sales;
 create policy "sales_rw" on public.sales for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "purchases_rw" on public.purchases;
 create policy "purchases_rw" on public.purchases for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "expenses_rw" on public.expenses;
 create policy "expenses_rw" on public.expenses for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "debts_rw" on public.debts;
 create policy "debts_rw" on public.debts for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "debt_payments_rw" on public.debt_payments;
 create policy "debt_payments_rw" on public.debt_payments for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "chat_messages_rw" on public.chat_messages;
 create policy "chat_messages_rw" on public.chat_messages for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "notifications_rw" on public.shop_notifications;
 create policy "notifications_rw" on public.shop_notifications for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
+drop policy if exists "ai_usage_select" on public.ai_usage_logs;
 create policy "ai_usage_select" on public.ai_usage_logs for select using (user_id = auth.uid() or public.is_shop_member(shop_id));
+drop policy if exists "ai_usage_insert" on public.ai_usage_logs;
 create policy "ai_usage_insert" on public.ai_usage_logs for insert with check (user_id = auth.uid());
 
 -- 13. User Onboarding Profiles (acquisition source, goals, business type)
@@ -224,8 +241,11 @@ create table if not exists public.user_onboarding (
 );
 
 alter table public.user_onboarding enable row level security;
+drop policy if exists "onboarding_self_select" on public.user_onboarding;
 create policy "onboarding_self_select" on public.user_onboarding for select using (user_id = auth.uid());
+drop policy if exists "onboarding_self_insert" on public.user_onboarding;
 create policy "onboarding_self_insert" on public.user_onboarding for insert with check (user_id = auth.uid());
+drop policy if exists "onboarding_self_update" on public.user_onboarding;
 create policy "onboarding_self_update" on public.user_onboarding for update using (user_id = auth.uid());
 
 -- Optional profile columns on shops (safe to run on existing databases)

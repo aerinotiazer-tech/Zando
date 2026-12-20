@@ -98,6 +98,18 @@ export function BoutiqueApp() {
     () => dataLayer.getOfflineQueue().length
   );
   const [resetVersion, setResetVersion] = useState(0);
+  const [welcomeNotice] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    const isWelcomeRedirect =
+      params.get('welcome') === '1' ||
+      params.has('code') ||
+      window.location.hash.includes('type=signup') ||
+      window.location.hash.includes('access_token=');
+    return isWelcomeRedirect
+      ? 'Bienvenue sur Zando ! Votre adresse e-mail est confirmée.'
+      : '';
+  });
   const isOnline = useOnlineStatus();
   const pwa = usePWAInstall();
 
@@ -152,6 +164,7 @@ export function BoutiqueApp() {
     const existing = dataLayer.getSnapshot();
     const params = new URLSearchParams(window.location.search);
     const urlPrompt = params.get('prompt')?.trim();
+
     if (existing.settings.onboarded) {
       window.localStorage.setItem('zando_entered_app_v1', '1');
     }
@@ -165,12 +178,48 @@ export function BoutiqueApp() {
       }, 0);
     }
 
+    const hydrateRemoteAccount = async (authUser: AuthUserProfile) => {
+      setUser(authUser);
+      setSyncState('syncing');
+      try {
+        const remoteShops = await supabaseSync.listShops();
+        setShops(remoteShops);
+        if (remoteShops.length > 0) {
+          const activeId = dataLayer.getActiveShopId();
+          const chosen =
+            remoteShops.find((s) => s.id === activeId) || remoteShops[0];
+          const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
+          if (remoteSnap) {
+            if (authUser.onboarding) {
+              remoteSnap.settings.onboarding = authUser.onboarding;
+            }
+            dataLayer.replaceSnapshot(remoteSnap, chosen.id);
+            setData(remoteSnap);
+            setResetVersion((v) => v + 1);
+            setSyncState('synced');
+          } else {
+            setSyncState('error');
+          }
+        } else {
+          setSyncState('synced');
+        }
+      } finally {
+        setRemoteShopsLoaded(true);
+        setAuthChecked(true);
+      }
+    };
+
     let unsubscribe = () => {};
     if (isSupabaseConfigured()) {
+      let initialHydrated = false;
       unsubscribe = supabaseSync.onAuthStateChange((nextUser) => {
         setUser(nextUser);
         if (!nextUser) {
           setSyncState('local');
+          return;
+        }
+        if (initialHydrated) {
+          void hydrateRemoteAccount(nextUser);
         }
       });
 
@@ -182,32 +231,16 @@ export function BoutiqueApp() {
             setSyncState('local');
             setRemoteShopsLoaded(true);
             setAuthChecked(true);
+            initialHydrated = true;
             return;
           }
-          setUser(authUser);
-          setSyncState('syncing');
-          const remoteShops = await supabaseSync.listShops();
-          setShops(remoteShops);
-          if (remoteShops.length > 0) {
-            const activeId = dataLayer.getActiveShopId();
-            const chosen =
-              remoteShops.find((s) => s.id === activeId) || remoteShops[0];
-            const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
-            if (remoteSnap) {
-              if (authUser.onboarding) {
-                remoteSnap.settings.onboarding = authUser.onboarding;
-              }
-              dataLayer.replaceSnapshot(remoteSnap, chosen.id);
-              setData(remoteSnap);
-              setResetVersion((v) => v + 1);
-              setSyncState('synced');
-            } else {
-              setSyncState('error');
-            }
-          } else {
-            setSyncState('synced');
+          await hydrateRemoteAccount(authUser);
+          initialHydrated = true;
+          if (params.get('welcome') === '1') {
+            window.history.replaceState({}, '', window.location.pathname);
           }
-        } finally {
+        } catch {
+          initialHydrated = true;
           setRemoteShopsLoaded(true);
           setAuthChecked(true);
         }
@@ -271,15 +304,17 @@ export function BoutiqueApp() {
         }
         setShops(dataLayer.getShops());
       } else {
-        const created = await supabaseSync.createShop(
-          user.id,
-          payload.shopName,
-          payload.city,
-          payload.phone
-        );
+        const { shop: created, error: createError } =
+          await supabaseSync.createShopStrict(
+            user.id,
+            payload.shopName,
+            payload.city,
+            payload.phone
+          );
         if (!created) {
           throw new Error(
-            'Impossible de créer votre boutique sur le serveur. Vérifiez votre connexion.'
+            createError ||
+              'Impossible de créer votre boutique sur le serveur. Vérifiez votre connexion.'
           );
         }
         targetShopId = created.id;
@@ -672,6 +707,7 @@ export function BoutiqueApp() {
         ) : (
           <OnboardingWizard
             userEmail={user?.email}
+            welcomeNotice={welcomeNotice}
             initialShopName={data.settings.shopName}
             initialCity={data.settings.city || 'Niamey'}
             onComplete={handleCompleteOnboarding}

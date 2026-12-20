@@ -9,6 +9,7 @@ import type {
   ExpenseCategory,
   LastActionNotification,
   MultiSaleInput,
+  OnboardingProfile,
   Product,
   Purchase,
   QueuedMessage,
@@ -223,6 +224,7 @@ export const dataLayer = {
     city?: string;
     phone?: string;
     plan?: 'free' | 'pro';
+    onboarding?: OnboardingProfile;
   }): ShopDataSnapshot {
     const shopId = input.id || createId('shop');
     const nowIso = new Date().toISOString();
@@ -235,6 +237,7 @@ export const dataLayer = {
         phone: input.phone?.trim() || undefined,
         plan: input.plan ?? 'free',
         onboarded: true,
+        onboarding: input.onboarding,
         createdAt: nowIso,
       },
     };

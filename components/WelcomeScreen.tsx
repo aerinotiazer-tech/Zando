@@ -2,31 +2,48 @@
 
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, Lock, Mail, Store } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { supabaseSync } from '@/lib/supabaseSync';
 
 interface WelcomeScreenProps {
-  onStart: (shopName: string) => void;
+  onStartLocal?: () => void;
   onAuthSignIn?: (email: string, password: string) => Promise<void>;
   onAuthSignUp?: (
     email: string,
-    password: string,
-    shopName: string
+    password: string
   ) => Promise<{ needsEmailConfirm: boolean }>;
 }
 
+const STEPS = [
+  {
+    num: '01',
+    title: 'Créez votre compte sécurisé',
+    desc: 'Votre e-mail protège vos ventes, dettes et crédits IA.',
+  },
+  {
+    num: '02',
+    title: 'Configurez votre boutique en 30 s',
+    desc: 'Type de commerce, ville et priorités personnalisées.',
+  },
+  {
+    num: '03',
+    title: 'Dictez et encaissez au comptoir',
+    desc: 'Français, haoussa ou zarma — même hors réseau.',
+  },
+];
+
 export function WelcomeScreen({
-  onStart,
+  onStartLocal,
   onAuthSignIn,
   onAuthSignUp,
 }: WelcomeScreenProps) {
   const supabaseActive = isSupabaseConfigured();
   const [authTab, setAuthTab] = useState<'signup' | 'signin' | 'reset'>('signup');
-  const [shopName, setShopName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -68,8 +85,8 @@ export function WelcomeScreen({
         setError('Le mot de passe doit contenir au moins 6 caractères.');
         return;
       }
-      if (authTab === 'signup' && !shopName.trim()) {
-        setError('Écrivez le nom de votre boutique.');
+      if (authTab === 'signup' && password !== confirmPassword) {
+        setError('Les deux mots de passe ne correspondent pas.');
         return;
       }
       setSubmitting(true);
@@ -77,14 +94,10 @@ export function WelcomeScreen({
         if (authTab === 'signin') {
           await onAuthSignIn(email.trim(), password);
         } else {
-          const res = await onAuthSignUp(
-            email.trim(),
-            password,
-            shopName.trim()
-          );
+          const res = await onAuthSignUp(email.trim(), password);
           if (res.needsEmailConfirm) {
             setNotice(
-              'Compte créé. Vérifiez votre boîte e-mail pour confirmer votre accès.'
+              'Compte créé ! Vérifiez votre boîte e-mail et cliquez sur le lien pour continuer la configuration.'
             );
           }
         }
@@ -100,12 +113,7 @@ export function WelcomeScreen({
       return;
     }
 
-    const trimmed = shopName.trim();
-    if (!trimmed) {
-      setError('Écrivez le nom de votre boutique pour commencer.');
-      return;
-    }
-    onStart(trimmed);
+    onStartLocal?.();
   };
 
   return (
@@ -116,29 +124,45 @@ export function WelcomeScreen({
         transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
         className="zando-surface grid w-full overflow-hidden lg:grid-cols-12"
       >
-        {/* Left: Calm Notion workspace preview */}
-        <div className="hidden flex-col justify-between gap-6 border-r border-[#37352f]/10 bg-[#f7f6f3] p-9 lg:col-span-6 lg:flex">
+        {/* Left: Calm SaaS 3-step onboarding preview */}
+        <div className="hidden flex-col justify-between gap-7 border-r border-[#171715]/[0.08] bg-[#f7f7f4] p-9 lg:col-span-6 lg:flex">
           <div>
             <div className="flex items-center gap-2.5">
               <BrandLogo size={30} />
-              <p className="font-mono text-[12px] text-[#6b6963]">
+              <p className="font-mono text-[12px] text-[#5f5e59]">
                 Niamey · FCFA
               </p>
             </div>
-            <h2 className="mt-4 text-[32px] font-extrabold leading-[1.08] tracking-[-0.03em] text-[#23221f] [text-wrap:balance]">
+            <h2 className="mt-5 text-[32px] font-extrabold leading-[1.08] tracking-[-0.03em] text-[#171715] [text-wrap:balance]">
               Votre comptoir, tenu{' '}
               <span className="font-serif font-medium italic text-[#3D7A3E]">
                 sans cahier
               </span>
               .
             </h2>
-            <p className="mt-3 max-w-[420px] text-[14.5px] leading-relaxed text-[#6b6963]">
-              Produits, ventes, dettes clients et dépenses en FCFA. Fonctionne
-              en français, haoussa et zarma, même hors ligne.
+            <p className="mt-3 max-w-[420px] text-[14px] leading-relaxed text-[#5f5e59]">
+              Connectez-vous pour synchroniser vos boutiques, activer l’assistant
+              vocal et sécuriser vos données dans le cloud.
             </p>
+
+            <ol className="mt-6 space-y-3.5">
+              {STEPS.map((item) => (
+                <li key={item.num} className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#3D7A3E]/25 bg-[#eff4ee] font-mono text-[10.5px] font-bold text-[#3D7A3E]">
+                    {item.num}
+                  </span>
+                  <div>
+                    <p className="text-[13.5px] font-semibold text-[#171715]">
+                      {item.title}
+                    </p>
+                    <p className="text-[12px] text-[#5f5e59]">{item.desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </div>
 
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#37352f]/10 bg-[#e9e4db]">
+          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-[#171715]/10 bg-[#e9e4db]">
             <img
               src="/images/zando-hero-counter.jpg"
               alt="Comptoir de boutique avec téléphone et cahier"
@@ -148,24 +172,30 @@ export function WelcomeScreen({
           </div>
         </div>
 
-        {/* Right: Unified auth / onboarding card */}
+        {/* Right: Strict Auth Card */}
         <div className="mx-auto flex w-full max-w-[460px] flex-col justify-center p-7 sm:p-10 lg:col-span-6">
           <div className="flex items-center gap-3">
-            <BrandLogo size={40} />
+            <BrandLogo size={38} />
             <div>
-              <h1 className="text-[20px] font-extrabold tracking-[-0.025em] text-[#23221f]">
-                Zando
-              </h1>
-              <p className="text-[12.5px] text-[#6b6963]">
+              <h1 className="text-[20px] font-extrabold tracking-[-0.025em] text-[#171715]">
                 {authTab === 'reset'
-                  ? 'Réinitialiser votre mot de passe'
-                  : 'Ouvrez votre espace boutique'}
+                  ? 'Mot de passe oublié'
+                  : authTab === 'signin'
+                  ? 'Bon retour sur Zando'
+                  : 'Créer votre compte'}
+              </h1>
+              <p className="text-[12.5px] text-[#5f5e59]">
+                {authTab === 'reset'
+                  ? 'Recevez un lien par e-mail'
+                  : authTab === 'signin'
+                  ? 'Accédez à votre boutique synchronisée'
+                  : 'Gratuit pour démarrer · Configuration en 1 min'}
               </p>
             </div>
           </div>
 
           {supabaseActive && authTab !== 'reset' && (
-            <div className="mt-6 grid grid-cols-2 gap-1 rounded-lg border border-[#37352f]/10 bg-[#f7f6f3] p-1">
+            <div className="mt-6 grid grid-cols-2 gap-1 rounded-lg border border-[#171715]/10 bg-[#f5f5f2] p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -173,10 +203,10 @@ export function WelcomeScreen({
                   setError('');
                   setNotice('');
                 }}
-                className={`min-h-[38px] rounded-md text-[13.5px] font-semibold transition ${
+                className={`min-h-[38px] rounded-md text-[13px] font-semibold transition ${
                   authTab === 'signup'
-                    ? 'bg-white text-[#23221f] shadow-sm'
-                    : 'text-[#6b6963] hover:text-[#23221f]'
+                    ? 'bg-white text-[#171715] shadow-sm'
+                    : 'text-[#5f5e59] hover:text-[#171715]'
                 }`}
               >
                 Créer un compte
@@ -188,10 +218,10 @@ export function WelcomeScreen({
                   setError('');
                   setNotice('');
                 }}
-                className={`min-h-[38px] rounded-md text-[13.5px] font-semibold transition ${
+                className={`min-h-[38px] rounded-md text-[13px] font-semibold transition ${
                   authTab === 'signin'
-                    ? 'bg-white text-[#23221f] shadow-sm'
-                    : 'text-[#6b6963] hover:text-[#23221f]'
+                    ? 'bg-white text-[#171715] shadow-sm'
+                    : 'text-[#5f5e59] hover:text-[#171715]'
                 }`}
               >
                 Se connecter
@@ -200,50 +230,27 @@ export function WelcomeScreen({
           )}
 
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
-            {(!supabaseActive || authTab === 'signup') && (
-              <div>
-                <label
-                  htmlFor="shop-name-input"
-                  className="mb-1.5 block text-[13px] font-semibold text-[#23221f]"
-                >
-                  Nom de votre boutique
-                </label>
-                <div className="relative">
-                  <Store className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9b9a97]" />
-                  <input
-                    id="shop-name-input"
-                    type="text"
-                    value={shopName}
-                    onChange={(e) => {
-                      setShopName(e.target.value);
-                      if (error) setError('');
-                    }}
-                    placeholder="Ex : Épicerie Plateau"
-                    autoComplete="organization"
-                    className="min-h-[44px] w-full rounded-lg border border-[#37352f]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#23221f] placeholder:text-[#9b9a97] focus:border-[#3D7A3E] focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-
             {supabaseActive && (
               <div>
                 <label
                   htmlFor="auth-email"
-                  className="mb-1.5 block text-[13px] font-semibold text-[#23221f]"
+                  className="mb-1.5 block text-[13px] font-semibold text-[#171715]"
                 >
-                  E-mail
+                  Adresse e-mail
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9b9a97]" />
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8f8d87]" />
                   <input
                     id="auth-email"
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nom@boutique.com"
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="nom@gmail.com"
                     autoComplete="email"
-                    className="min-h-[44px] w-full rounded-lg border border-[#37352f]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#23221f] placeholder:text-[#9b9a97] focus:border-[#3D7A3E] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
                   />
                 </div>
               </div>
@@ -254,7 +261,7 @@ export function WelcomeScreen({
                 <div className="mb-1.5 flex items-center justify-between">
                   <label
                     htmlFor="auth-password"
-                    className="block text-[13px] font-semibold text-[#23221f]"
+                    className="block text-[13px] font-semibold text-[#171715]"
                   >
                     Mot de passe
                   </label>
@@ -268,51 +275,89 @@ export function WelcomeScreen({
                       }}
                       className="text-[12px] font-medium text-[#3D7A3E] hover:underline"
                     >
-                      Mot de passe oublié ?
+                      Oublié&nbsp;?
                     </button>
                   )}
                 </div>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9b9a97]" />
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8f8d87]" />
                   <input
                     id="auth-password"
                     type="password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError('');
+                    }}
                     placeholder="Minimum 6 caractères"
                     autoComplete={
                       authTab === 'signin' ? 'current-password' : 'new-password'
                     }
-                    className="min-h-[44px] w-full rounded-lg border border-[#37352f]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#23221f] placeholder:text-[#9b9a97] focus:border-[#3D7A3E] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {supabaseActive && authTab === 'signup' && (
+              <div>
+                <label
+                  htmlFor="auth-password-confirm"
+                  className="mb-1.5 block text-[13px] font-semibold text-[#171715]"
+                >
+                  Confirmer le mot de passe
+                </label>
+                <div className="relative">
+                  <ShieldCheck className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8f8d87]" />
+                  <input
+                    id="auth-password-confirm"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="Retapez votre mot de passe"
+                    autoComplete="new-password"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
             {error && (
-              <p className="rounded-lg border border-[#b42318]/20 bg-[#fdf4f3] px-3 py-2 text-[13px] font-semibold text-[#b42318]" role="alert">
+              <p
+                className="rounded-lg border border-[#b42318]/20 bg-[#fdf4f3] px-3 py-2 text-[13px] font-semibold text-[#b42318]"
+                role="alert"
+              >
                 {error}
               </p>
             )}
             {notice && (
-              <p className="rounded-lg border border-[#3D7A3E]/25 bg-[#eef4ed] px-3 py-2 text-[13px] font-semibold text-[#3D7A3E]" role="status">
-                {notice}
-              </p>
+              <div
+                className="flex items-start gap-2 rounded-lg border border-[#3D7A3E]/25 bg-[#eff4ee] px-3.5 py-2.5 text-[13px] font-medium text-[#2f6030]"
+                role="status"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{notice}</span>
+              </div>
             )}
 
             <button
               type="submit"
               disabled={submitting}
-              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#3D7A3E] px-5 text-[14px] font-semibold text-white transition hover:bg-[#316432] disabled:opacity-60"
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#3D7A3E] px-5 text-[14px] font-semibold text-white transition hover:bg-[#2f6030] disabled:opacity-60"
             >
               <span>
                 {submitting
-                  ? 'Chargement…'
-                  : supabaseActive && authTab === 'reset'
+                  ? 'Vérification…'
+                  : !supabaseActive
+                  ? 'Configurer ma boutique'
+                  : authTab === 'reset'
                   ? 'Envoyer le lien'
-                  : supabaseActive && authTab === 'signin'
+                  : authTab === 'signin'
                   ? 'Se connecter'
-                  : 'Ouvrir ma boutique'}
+                  : 'Continuer'}
               </span>
               <ArrowRight className="h-4 w-4" />
             </button>
@@ -325,16 +370,16 @@ export function WelcomeScreen({
                   setError('');
                   setNotice('');
                 }}
-                className="w-full py-1 text-center text-[13px] font-medium text-[#6b6963] hover:text-[#23221f]"
+                className="w-full py-1 text-center text-[13px] font-medium text-[#5f5e59] hover:text-[#171715]"
               >
                 Retour à la connexion
               </button>
             )}
           </form>
 
-          <p className="mt-5 text-[12.5px] leading-relaxed text-[#6b6963]">
-            Vos ventes, crédits et stocks restent enregistrés sur votre
-            appareil même sans connexion Internet.
+          <p className="mt-5 text-[12px] leading-relaxed text-[#8f8d87]">
+            La connexion est requise pour protéger vos données commerciales et
+            activer l’assistant vocal IA sur tous vos appareils.
           </p>
         </div>
       </motion.div>

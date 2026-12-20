@@ -1,5 +1,32 @@
 export type TabId = 'dashboard' | 'debts' | 'stock' | 'history';
 
+export type BusinessType =
+  | 'epicerie'
+  | 'vetements'
+  | 'quincaillerie'
+  | 'cosmetiques'
+  | 'pharmacie'
+  | 'electronique'
+  | 'autre';
+
+export type AcquisitionSource =
+  | 'tiktok'
+  | 'whatsapp'
+  | 'facebook'
+  | 'google'
+  | 'ami'
+  | 'autre';
+
+export type ShopSize = 'starter' | 'established' | 'multi';
+
+export interface OnboardingProfile {
+  businessType: BusinessType;
+  acquisitionSource: AcquisitionSource;
+  goals: string[];
+  shopSize: ShopSize;
+  completedAt: string;
+}
+
 export interface ShopSettings {
   shopId?: string;
   shopName: string;
@@ -7,6 +34,7 @@ export interface ShopSettings {
   phone?: string;
   plan?: 'free' | 'pro';
   onboarded: boolean;
+  onboarding?: OnboardingProfile;
   createdAt: string;
 }
 
@@ -23,6 +51,7 @@ export interface AuthUserProfile {
   id: string;
   email: string;
   mode: 'supabase' | 'local';
+  onboarding?: OnboardingProfile;
 }
 
 export interface TopProductStat {

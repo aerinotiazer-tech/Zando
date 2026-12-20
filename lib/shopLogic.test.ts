@@ -19,6 +19,12 @@ import {
   computeRestockPlan,
   detectRelevantDataCard,
 } from './shopLogic';
+import {
+  getAcquisitionSourceLabel,
+  getBusinessTypeLabel,
+  getGoalLabels,
+  getShopSizeLabel,
+} from './onboardingMeta';
 import type { Debt, DebtPayment, Expense, Product, Sale } from '../types/shop';
 
 test('formatFCFA separates thousands with non-breaking space', () => {
@@ -311,3 +317,16 @@ test('detectRelevantDataCard routes new AI intents to the right live card', () =
   assert.equal(detectRelevantDataCard('Combien ai-je gagné cette semaine ?', ''), 'profit');
   assert.equal(detectRelevantDataCard('Bonjour comment vas-tu', ''), null);
 });
+
+test('onboardingMeta label helpers return readable French labels and safe fallbacks', () => {
+  assert.equal(getBusinessTypeLabel('epicerie'), 'Épicerie / alimentation');
+  assert.equal(getBusinessTypeLabel(undefined), 'Commerce général');
+  assert.equal(getAcquisitionSourceLabel('tiktok'), 'TikTok');
+  assert.equal(getAcquisitionSourceLabel(undefined), 'Non renseigné');
+  assert.equal(getShopSizeLabel('multi'), 'Gros stock / multi-points');
+  assert.deepEqual(getGoalLabels(['dettes', 'unknown', 'voix']), [
+    'Suivre les crédits clients',
+    'Dicter mes ventes à la voix',
+  ]);
+});
+

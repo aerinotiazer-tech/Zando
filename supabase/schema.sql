@@ -210,3 +210,26 @@ create policy "chat_messages_rw" on public.chat_messages for all using (public.i
 create policy "notifications_rw" on public.shop_notifications for all using (public.is_shop_member(shop_id)) with check (public.is_shop_member(shop_id));
 create policy "ai_usage_select" on public.ai_usage_logs for select using (user_id = auth.uid() or public.is_shop_member(shop_id));
 create policy "ai_usage_insert" on public.ai_usage_logs for insert with check (user_id = auth.uid());
+
+-- 13. User Onboarding Profiles (acquisition source, goals, business type)
+create table if not exists public.user_onboarding (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  shop_id uuid references public.shops(id) on delete set null,
+  business_type text not null default 'epicerie',
+  acquisition_source text not null default 'autre',
+  goals jsonb not null default '[]'::jsonb,
+  shop_size text not null default 'starter' check (shop_size in ('starter', 'established', 'multi')),
+  completed_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.user_onboarding enable row level security;
+create policy "onboarding_self_select" on public.user_onboarding for select using (user_id = auth.uid());
+create policy "onboarding_self_insert" on public.user_onboarding for insert with check (user_id = auth.uid());
+create policy "onboarding_self_update" on public.user_onboarding for update using (user_id = auth.uid());
+
+-- Optional profile columns on shops (safe to run on existing databases)
+alter table public.shops add column if not exists business_type text;
+alter table public.shops add column if not exists acquisition_source text;
+alter table public.shops add column if not exists shop_size text;
+

@@ -29,6 +29,7 @@ import type {
   AuthUserProfile,
   ExpenseCategory,
   MultiSaleInput,
+  OnboardingProfile,
   Product,
   ShopDataSnapshot,
   ShopSummary,
@@ -49,6 +50,7 @@ import { ServiceWorkerRegistrar } from './ServiceWorkerRegistrar';
 import { PWAInstallButton } from './PWAInstallButton';
 import { BrandLogo } from './BrandLogo';
 import { WelcomeScreen } from './WelcomeScreen';
+import { OnboardingWizard } from './OnboardingWizard';
 import { DashboardView } from './DashboardView';
 import { DebtsView } from './DebtsView';
 import { StockView } from './StockView';
@@ -70,6 +72,13 @@ export function BoutiqueApp() {
   );
   const [shops, setShops] = useState<ShopSummary[]>(() => dataLayer.getShops());
   const [user, setUser] = useState<AuthUserProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState<boolean>(
+    () => !isSupabaseConfigured()
+  );
+  const [remoteShopsLoaded, setRemoteShopsLoaded] = useState<boolean>(
+    () => !isSupabaseConfigured()
+  );
+  const [showLocalWizard, setShowLocalWizard] = useState<boolean>(false);
   const [syncState, setSyncState] = useState<SyncState>(() =>
     isSupabaseConfigured() ? 'syncing' : 'local'
   );
@@ -166,30 +175,41 @@ export function BoutiqueApp() {
       });
 
       void (async () => {
-        const authUser = await supabaseSync.getCurrentUser();
-        if (!authUser) {
-          setSyncState('local');
-          return;
-        }
-        setUser(authUser);
-        setSyncState('syncing');
-        const remoteShops = await supabaseSync.listShops();
-        if (remoteShops.length > 0) {
-          setShops(remoteShops);
-          const activeId = dataLayer.getActiveShopId();
-          const chosen =
-            remoteShops.find((s) => s.id === activeId) || remoteShops[0];
-          const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
-          if (remoteSnap) {
-            dataLayer.replaceSnapshot(remoteSnap, chosen.id);
-            setData(remoteSnap);
-            setResetVersion((v) => v + 1);
-            setSyncState('synced');
-          } else {
-            setSyncState('error');
+        try {
+          const authUser = await supabaseSync.getCurrentUser();
+          if (!authUser) {
+            setUser(null);
+            setSyncState('local');
+            setRemoteShopsLoaded(true);
+            setAuthChecked(true);
+            return;
           }
-        } else {
-          setSyncState('synced');
+          setUser(authUser);
+          setSyncState('syncing');
+          const remoteShops = await supabaseSync.listShops();
+          setShops(remoteShops);
+          if (remoteShops.length > 0) {
+            const activeId = dataLayer.getActiveShopId();
+            const chosen =
+              remoteShops.find((s) => s.id === activeId) || remoteShops[0];
+            const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
+            if (remoteSnap) {
+              if (authUser.onboarding) {
+                remoteSnap.settings.onboarding = authUser.onboarding;
+              }
+              dataLayer.replaceSnapshot(remoteSnap, chosen.id);
+              setData(remoteSnap);
+              setResetVersion((v) => v + 1);
+              setSyncState('synced');
+            } else {
+              setSyncState('error');
+            }
+          } else {
+            setSyncState('synced');
+          }
+        } finally {
+          setRemoteShopsLoaded(true);
+          setAuthChecked(true);
         }
       })();
     }
@@ -216,66 +236,127 @@ export function BoutiqueApp() {
     setQueuedCount(count);
   }, []);
 
-  const handleStart = (shopName: string) => {
-    dataLayer.createShop({ name: shopName, city: 'Niamey' });
+  const handleCompleteOnboarding = async (payload: {
+    shopName: string;
+    city: string;
+    phone?: string;
+    onboarding: OnboardingProfile;
+  }) => {
+    if (isSupabaseConfigured() && user) {
+      let targetShopId: string | null = null;
+      const existingRemote = await supabaseSync.listShops();
+      if (existingRemote.length > 0) {
+        const primary = existingRemote[0];
+        targetShopId = primary.id;
+        const remoteSnap = await supabaseSync.loadShopSnapshot(primary);
+        if (remoteSnap) {
+          remoteSnap.settings.shopName = payload.shopName;
+          remoteSnap.settings.city = payload.city;
+          remoteSnap.settings.phone = payload.phone;
+          remoteSnap.settings.onboarding = payload.onboarding;
+          remoteSnap.settings.onboarded = true;
+          dataLayer.replaceSnapshot(remoteSnap, primary.id);
+          await supabaseSync.pushShopSnapshot(primary.id, remoteSnap);
+          setData(remoteSnap);
+        } else {
+          const snap = dataLayer.createShop({
+            id: primary.id,
+            name: payload.shopName,
+            city: payload.city,
+            phone: payload.phone,
+            plan: primary.plan,
+            onboarding: payload.onboarding,
+          });
+          setData(snap);
+        }
+        setShops(dataLayer.getShops());
+      } else {
+        const created = await supabaseSync.createShop(
+          user.id,
+          payload.shopName,
+          payload.city,
+          payload.phone
+        );
+        if (!created) {
+          throw new Error(
+            'Impossible de créer votre boutique sur le serveur. Vérifiez votre connexion.'
+          );
+        }
+        targetShopId = created.id;
+        const snap = dataLayer.createShop({
+          id: created.id,
+          name: created.name,
+          city: created.city,
+          phone: created.phone,
+          plan: created.plan,
+          onboarding: payload.onboarding,
+        });
+        setData(snap);
+        setShops(dataLayer.getShops());
+      }
+
+      await supabaseSync.saveOnboardingProfile(
+        user.id,
+        targetShopId,
+        payload.onboarding
+      );
+      setUser((prev) =>
+        prev ? { ...prev, onboarding: payload.onboarding } : prev
+      );
+      setRemoteShopsLoaded(true);
+      setSyncState('synced');
+      window.localStorage.setItem('zando_entered_app_v1', '1');
+      return;
+    }
+
+    const snap = dataLayer.createShop({
+      name: payload.shopName,
+      city: payload.city,
+      phone: payload.phone,
+      onboarding: payload.onboarding,
+    });
+    setData(snap);
+    setShops(dataLayer.getShops());
+    setShowLocalWizard(false);
     window.localStorage.setItem('zando_entered_app_v1', '1');
     refresh(false);
   };
 
   const handleAuthSignIn = async (email: string, password: string) => {
+    setSyncState('syncing');
     const authUser = await supabaseSync.signIn(email, password);
     setUser(authUser);
-    setSyncState('syncing');
     const remoteShops = await supabaseSync.listShops();
+    setShops(remoteShops);
     if (remoteShops.length > 0) {
-      setShops(remoteShops);
       const chosen = remoteShops[0];
       const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
       if (remoteSnap) {
+        if (authUser.onboarding) {
+          remoteSnap.settings.onboarding = authUser.onboarding;
+        }
         dataLayer.replaceSnapshot(remoteSnap, chosen.id);
         setData(remoteSnap);
         setResetVersion((v) => v + 1);
         setSyncState('synced');
-        return;
+      } else {
+        setSyncState('error');
       }
-    }
-    const created = await supabaseSync.createShop(authUser.id, 'Ma boutique');
-    if (created) {
-      const snap = dataLayer.createShop({
-        id: created.id,
-        name: created.name,
-        city: created.city,
-        plan: created.plan,
-      });
-      setData(snap);
-      setShops(dataLayer.getShops());
-      setSyncState('synced');
     } else {
-      setSyncState('error');
+      setSyncState('synced');
     }
+    setRemoteShopsLoaded(true);
+    setAuthChecked(true);
   };
 
-  const handleAuthSignUp = async (
-    email: string,
-    password: string,
-    shopName: string
-  ) => {
-    const res = await supabaseSync.signUp(email, password, shopName);
+  const handleAuthSignUp = async (email: string, password: string) => {
+    const res = await supabaseSync.signUp(email, password);
     if (res.user) {
       setUser(res.user);
-      const remoteShops = await supabaseSync.listShops();
-      if (remoteShops.length > 0) {
-        const chosen = remoteShops[0];
-        const snap = dataLayer.createShop({
-          id: chosen.id,
-          name: chosen.name,
-          city: chosen.city,
-          plan: chosen.plan,
-        });
-        setData(snap);
-        setShops(remoteShops);
-        setSyncState('synced');
-      }
+      setShops([]);
+      setRemoteShopsLoaded(true);
+      setAuthChecked(true);
+      setSyncState('synced');
     }
     return { needsEmailConfirm: res.needsEmailConfirm };
   };
@@ -283,7 +364,9 @@ export function BoutiqueApp() {
   const handleSignOut = async () => {
     await supabaseSync.signOut();
     setUser(null);
+    setShops([]);
     setSyncState('local');
+    setShowLocalWizard(false);
     dataLayer.resetAllData();
     window.localStorage.removeItem('zando_entered_app_v1');
     setResetVersion((v) => v + 1);
@@ -529,27 +612,72 @@ export function BoutiqueApp() {
     refresh(false);
   };
 
-  if (!data) {
+  if (!data || !authChecked || (isSupabaseConfigured() && user && !remoteShopsLoaded)) {
     return (
       <>
         <ServiceWorkerRegistrar />
-        <div className="mx-auto flex min-h-screen w-full flex-col items-center justify-center gap-3 bg-[#f7f6f3]">
+        <div className="mx-auto flex min-h-screen w-full flex-col items-center justify-center gap-3 bg-[#f5f5f2]">
           <BrandLogo size={52} />
-          <p className="text-sm font-semibold text-[#23221f]">Chargement…</p>
+          <p className="text-sm font-semibold text-[#171715]">Chargement…</p>
         </div>
       </>
     );
   }
 
-  if (!data.settings.onboarded) {
+  // Strict Auth Gate: When Supabase is configured, NEVER allow dashboard or shop creation without login.
+  if (isSupabaseConfigured() && !user) {
     return (
       <>
         <ServiceWorkerRegistrar />
-        <WelcomeScreen
-          onStart={handleStart}
-          onAuthSignIn={isSupabaseConfigured() ? handleAuthSignIn : undefined}
-          onAuthSignUp={isSupabaseConfigured() ? handleAuthSignUp : undefined}
-        />
+        <div className="flex min-h-screen flex-col bg-[#f5f5f2]">
+          <header className="border-b border-[#171715]/[0.07] bg-white/85 backdrop-blur-md">
+            <div className="mx-auto flex h-[56px] w-full max-w-[1040px] items-center justify-between px-4 sm:px-6 lg:px-8">
+              <Link to="/?home=1" className="flex items-center gap-2">
+                <BrandLogo size={26} />
+                <span className="text-[15.5px] font-extrabold tracking-[-0.025em] text-[#171715]">
+                  Zando
+                </span>
+              </Link>
+              <Link
+                to="/?home=1"
+                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#5f5e59] transition hover:text-[#171715]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Accueil</span>
+              </Link>
+            </div>
+          </header>
+          <div className="flex flex-1 items-center">
+            <WelcomeScreen
+              onAuthSignIn={handleAuthSignIn}
+              onAuthSignUp={handleAuthSignUp}
+            />
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // Logged-in user who hasn't completed the SaaS onboarding questionnaire OR has no shop yet
+  const needsOnboarding = isSupabaseConfigured()
+    ? !user?.onboarding?.completedAt || shops.length === 0 || !data.settings.onboarded
+    : showLocalWizard || !data.settings.onboarded;
+
+  if (needsOnboarding) {
+    return (
+      <>
+        <ServiceWorkerRegistrar />
+        {!isSupabaseConfigured() && !showLocalWizard && !data.settings.onboarded ? (
+          <WelcomeScreen onStartLocal={() => setShowLocalWizard(true)} />
+        ) : (
+          <OnboardingWizard
+            userEmail={user?.email}
+            initialShopName={data.settings.shopName}
+            initialCity={data.settings.city || 'Niamey'}
+            onComplete={handleCompleteOnboarding}
+            onSignOut={isSupabaseConfigured() && user ? () => void handleSignOut() : undefined}
+          />
+        )}
       </>
     );
   }

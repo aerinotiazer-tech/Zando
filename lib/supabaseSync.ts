@@ -1,10 +1,44 @@
 import type {
   AuthUserProfile,
   ChatMessage,
+  OnboardingProfile,
   ShopDataSnapshot,
   ShopSummary,
 } from '@/types/shop';
 import { getSupabaseClient } from './supabase';
+
+function extractOnboarding(meta: unknown): OnboardingProfile | undefined {
+  if (!meta || typeof meta !== 'object') return undefined;
+  const raw = (meta as Record<string, unknown>).onboarding;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.completedAt !== 'string' || !obj.completedAt.trim()) {
+    return undefined;
+  }
+  return {
+    businessType: (obj.businessType as OnboardingProfile['businessType']) || 'epicerie',
+    acquisitionSource:
+      (obj.acquisitionSource as OnboardingProfile['acquisitionSource']) || 'autre',
+    goals: Array.isArray(obj.goals)
+      ? obj.goals.filter((g): g is string => typeof g === 'string')
+      : [],
+    shopSize: (obj.shopSize as OnboardingProfile['shopSize']) || 'starter',
+    completedAt: obj.completedAt,
+  };
+}
+
+function mapSupabaseUser(user: {
+  id: string;
+  email?: string | null;
+  user_metadata?: unknown;
+}): AuthUserProfile {
+  return {
+    id: user.id,
+    email: user.email ?? '',
+    mode: 'supabase',
+    onboarding: extractOnboarding(user.user_metadata),
+  };
+}
 
 /**
  * Isolated Supabase Auth & Multi-Shop PostgreSQL persistence adapter.
@@ -73,11 +107,7 @@ export const supabaseSync = {
     if (!sb) return () => {};
     const { data } = sb.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        callback({
-          id: session.user.id,
-          email: session.user.email ?? '',
-          mode: 'supabase',
-        });
+        callback(mapSupabaseUser(session.user));
       } else {
         callback(null);
       }
@@ -93,11 +123,7 @@ export const supabaseSync = {
     try {
       const { data, error } = await sb.auth.getUser();
       if (error || !data.user) return null;
-      return {
-        id: data.user.id,
-        email: data.user.email ?? '',
-        mode: 'supabase',
-      };
+      return mapSupabaseUser(data.user);
     } catch {
       return null;
     }
@@ -125,22 +151,16 @@ export const supabaseSync = {
     if (error || !data.user) {
       throw new Error(translateAuthError(error?.message));
     }
-    return {
-      id: data.user.id,
-      email: data.user.email ?? email.trim().toLowerCase(),
-      mode: 'supabase',
-    };
+    return mapSupabaseUser(data.user);
   },
 
   async signUp(
     email: string,
-    password: string,
-    shopName: string
+    password: string
   ): Promise<{ user: AuthUserProfile | null; needsEmailConfirm: boolean }> {
     const sb = getSupabaseClient();
     if (!sb) throw new Error(translateAuthError('SUPABASE_NOT_CONFIGURED'));
     const cleanEmail = email.trim().toLowerCase();
-    const cleanShop = shopName.trim() || 'Ma boutique';
 
     const { data, error } = await sb.auth.signUp({
       email: cleanEmail,
@@ -148,9 +168,8 @@ export const supabaseSync = {
       options: {
         emailRedirectTo:
           typeof window !== 'undefined'
-            ? `${window.location.origin}/connexion`
+            ? `${window.location.origin}/app`
             : undefined,
-        data: { default_shop_name: cleanShop },
       },
     });
     if (error) {
@@ -160,24 +179,65 @@ export const supabaseSync = {
       return { user: null, needsEmailConfirm: true };
     }
 
-    const existing = await this.listShops();
-    if (existing.length === 0) {
-      const created = await this.createShop(data.user.id, cleanShop);
-      if (!created) {
-        throw new Error(
-          'Compte créé, mais impossible de préparer votre boutique. Réessayez de vous connecter.'
-        );
-      }
-    }
-
     return {
-      user: {
-        id: data.user.id,
-        email: data.user.email ?? cleanEmail,
-        mode: 'supabase',
-      },
+      user: mapSupabaseUser(data.user),
       needsEmailConfirm: false,
     };
+  },
+
+  async saveOnboardingProfile(
+    userId: string,
+    shopId: string | null,
+    profile: OnboardingProfile
+  ): Promise<SyncResult> {
+    const sb = getSupabaseClient();
+    if (!sb) return { ok: false };
+    try {
+      const authRes = await sb.auth.updateUser({
+        data: { onboarding: profile, onboarding_completed: true },
+      });
+      if (authRes.error) {
+        return { ok: false, error: authRes.error.message };
+      }
+
+      if (isUuid(userId)) {
+        // Persist in dedicated table when migration has been executed
+        try {
+          await sb.from('user_onboarding').upsert({
+            user_id: userId,
+            shop_id: shopId && isUuid(shopId) ? shopId : null,
+            business_type: profile.businessType,
+            acquisition_source: profile.acquisitionSource,
+            goals: profile.goals,
+            shop_size: profile.shopSize,
+            completed_at: profile.completedAt,
+            updated_at: new Date().toISOString(),
+          });
+        } catch {
+          // Gracefully keep auth metadata if SQL migration isn't applied yet
+        }
+      }
+
+      if (shopId && isUuid(shopId)) {
+        try {
+          await sb
+            .from('shops')
+            .update({
+              business_type: profile.businessType,
+              acquisition_source: profile.acquisitionSource,
+              shop_size: profile.shopSize,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', shopId);
+        } catch {
+          // Optional columns may not exist yet on older DB schema
+        }
+      }
+
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Impossible d’enregistrer le profil.' };
+    }
   },
 
   async resetPassword(email: string): Promise<void> {

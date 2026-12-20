@@ -1,22 +1,38 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Check,
+  CheckCircle2,
   Crown,
   Download,
   ExternalLink,
   FileSpreadsheet,
+  Globe,
+  HardDrive,
   LogOut,
+  RefreshCw,
   RotateCcw,
+  Share,
+  Shield,
+  Smartphone,
   Store,
+  User,
   X,
 } from 'lucide-react';
 import type { AuthUserProfile, ShopSettings } from '@/types/shop';
-import { BrandLogo } from './BrandLogo';
-import { PWAInstallButton } from './PWAInstallButton';
+import { usePWAInstall } from '@/hooks/usePWAInstall';
+import {
+  getAcquisitionSourceLabel,
+  getBusinessTypeLabel,
+  getGoalLabels,
+  getShopSizeLabel,
+} from '@/lib/onboardingMeta';
 import { ConfirmDialog } from './ConfirmDialog';
+
+type SettingsSection = 'general' | 'billing' | 'data' | 'account';
 
 interface SettingsModalProps {
   open: boolean;
@@ -36,6 +52,33 @@ interface SettingsModalProps {
   onSignOut?: () => void;
 }
 
+const SECTIONS: Array<{
+  id: SettingsSection;
+  label: string;
+  shortLabel: string;
+  icon: typeof Store;
+}> = [
+  { id: 'general', label: 'Général', shortLabel: 'Général', icon: Store },
+  {
+    id: 'billing',
+    label: 'Boutiques & Plan',
+    shortLabel: 'Boutiques',
+    icon: Crown,
+  },
+  {
+    id: 'data',
+    label: 'Application & Données',
+    shortLabel: 'Données',
+    icon: HardDrive,
+  },
+  {
+    id: 'account',
+    label: 'Compte & Sécurité',
+    shortLabel: 'Compte',
+    icon: User,
+  },
+];
+
 export function SettingsModal({
   open,
   settings,
@@ -49,25 +92,45 @@ export function SettingsModal({
   onResetAll,
   onSignOut,
 }: SettingsModalProps) {
+  const [section, setSection] = useState<SettingsSection>('general');
   const [nameInput, setNameInput] = useState(settings.shopName);
   const [cityInput, setCityInput] = useState(settings.city || 'Niamey');
   const [phoneInput, setPhoneInput] = useState(settings.phone || '');
-  const [savedMsg, setSavedMsg] = useState('');
+  const [savedToast, setSavedToast] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [prevKey, setPrevKey] = useState(
-    `${open}-${settings.shopName}-${settings.city || ''}`
-  );
+  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const pwa = usePWAInstall();
 
-  const currentKey = `${open}-${settings.shopName}-${settings.city || ''}`;
+  const [prevKey, setPrevKey] = useState(
+    `${open}-${settings.shopName}-${settings.city || ''}-${settings.phone || ''}`
+  );
+  const currentKey = `${open}-${settings.shopName}-${settings.city || ''}-${settings.phone || ''}`;
   if (currentKey !== prevKey) {
     setPrevKey(currentKey);
     if (open) {
       setNameInput(settings.shopName);
       setCityInput(settings.city || 'Niamey');
       setPhoneInput(settings.phone || '');
-      setSavedMsg('');
+      setSavedToast(false);
     }
   }
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !showResetConfirm && !showIOSGuide) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, showResetConfirm, showIOSGuide, onClose]);
+
+  const isDirty =
+    nameInput.trim() !== (settings.shopName || '').trim() ||
+    cityInput.trim() !== (settings.city || 'Niamey').trim() ||
+    phoneInput.trim() !== (settings.phone || '').trim();
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
@@ -78,214 +141,652 @@ export function SettingsModal({
       city: cityInput.trim() || 'Niamey',
       phone: phoneInput.trim() || undefined,
     });
-    setSavedMsg('Modifications enregistrées\u00A0!');
-    setTimeout(() => setSavedMsg(''), 2000);
+    setSavedToast(true);
+    window.setTimeout(() => setSavedToast(false), 2200);
   };
+
+  const onboarding = user?.onboarding || settings.onboarding;
+  const goalLabels = getGoalLabels(onboarding?.goals);
+  const initialLetter = (user?.email || settings.shopName || 'Z')
+    .charAt(0)
+    .toUpperCase();
 
   return (
     <>
       <AnimatePresence>
         {open && (
           <motion.div
+            key="settings-overlay"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 flex items-stretch justify-center bg-[#171715]/35 backdrop-blur-[2px] sm:items-center sm:p-5"
             role="dialog"
             aria-modal="true"
             aria-labelledby="settings-title"
             onClick={onClose}
           >
             <motion.div
-              initial={{ y: 40, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 40, opacity: 0 }}
-              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              key="settings-panel"
+              initial={{ opacity: 0, y: 18, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 14, scale: 0.985 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="max-h-[90vh] w-full max-w-[480px] overflow-y-auto rounded-t-xl border border-[#23221f]/10 bg-[#f7f6f3] p-6 pb-8 shadow-xl sm:rounded-xl"
+              className="flex h-[100dvh] w-full max-w-[820px] flex-col overflow-hidden bg-white shadow-2xl sm:h-[620px] sm:max-h-[88vh] sm:rounded-2xl sm:border sm:border-[#171715]/10"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <BrandLogo size={28} />
-                  <div>
+              {/* Mobile Sticky Header (Safe-Area Aware) */}
+              <div className="shrink-0 border-b border-[#171715]/[0.08] bg-white pt-[env(safe-area-inset-top)] sm:hidden">
+                <div className="flex h-[56px] items-center justify-between px-4">
+                  <div className="min-w-0">
                     <h2
                       id="settings-title"
-                      className="text-lg font-extrabold tracking-[-0.02em] text-[#23221f]"
+                      className="truncate text-[16px] font-bold tracking-[-0.02em] text-[#171715]"
                     >
-                      Compte &amp; Paramètres
+                      Paramètres
                     </h2>
-                    {user && (
-                      <p className="text-xs font-medium text-[#6b6963]">
-                        {user.email}
-                      </p>
+                    <p className="truncate text-[11.5px] text-[#8f8d87]">
+                      {user?.email || settings.shopName}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Fermer les paramètres"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#171715]/10 bg-[#f5f5f2] text-[#171715] transition hover:bg-[#eaeae4]"
+                  >
+                    <X className="h-4.5 w-4.5" />
+                  </button>
+                </div>
+
+                {/* Mobile Underlined Tab Bar */}
+                <div className="no-scrollbar flex gap-1 overflow-x-auto px-3">
+                  {SECTIONS.map((s) => {
+                    const active = section === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSection(s.id)}
+                        className={`relative shrink-0 px-3 py-2.5 text-[13px] font-semibold transition ${
+                          active
+                            ? 'text-[#171715]'
+                            : 'text-[#8f8d87] hover:text-[#171715]'
+                        }`}
+                      >
+                        {s.shortLabel}
+                        {active && (
+                          <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-[#3D7A3E]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Desktop Two-Pane Layout */}
+              <div className="flex min-h-0 flex-1">
+                {/* Desktop Sidebar Navigation */}
+                <aside className="hidden w-[224px] shrink-0 flex-col justify-between border-r border-[#171715]/[0.08] bg-[#f7f7f4] p-4 sm:flex">
+                  <div>
+                    <div className="mb-5 flex items-center gap-2.5 px-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#3D7A3E] text-[13px] font-bold text-white">
+                        {initialLetter}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-bold text-[#171715]">
+                          {settings.shopName || 'Ma boutique'}
+                        </p>
+                        <p className="truncate text-[11px] text-[#8f8d87]">
+                          {user?.email || 'Paramètres'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="mb-1.5 px-2 text-[11px] font-medium text-[#8f8d87]">
+                      Paramètres
+                    </p>
+                    <nav className="space-y-0.5" aria-label="Sections des paramètres">
+                      {SECTIONS.map((s) => {
+                        const Icon = s.icon;
+                        const active = section === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setSection(s.id)}
+                            className={`flex min-h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition ${
+                              active
+                                ? 'bg-white font-semibold text-[#171715] shadow-[0_1px_2px_rgba(23,23,21,0.06)] ring-1 ring-[#171715]/[0.06]'
+                                : 'font-medium text-[#5f5e59] hover:bg-[#efefeb] hover:text-[#171715]'
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 ${
+                                active ? 'text-[#3D7A3E]' : 'text-[#8f8d87]'
+                              }`}
+                            />
+                            <span className="truncate">{s.label}</span>
+                          </button>
+                        );
+                      })}
+                    </nav>
+                  </div>
+
+                  <p className="px-2 text-[11px] text-[#8f8d87]">
+                    Zando · FCFA · Niger
+                  </p>
+                </aside>
+
+                {/* Content Column */}
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+                  {/* Desktop Section Header */}
+                  <div className="hidden h-[58px] shrink-0 items-center justify-between border-b border-[#171715]/[0.07] px-7 sm:flex">
+                    <div>
+                      <h2 className="text-[15.5px] font-bold tracking-[-0.015em] text-[#171715]">
+                        {SECTIONS.find((s) => s.id === section)?.label}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      aria-label="Fermer les paramètres"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8f8d87] transition hover:bg-[#f5f5f2] hover:text-[#171715]"
+                    >
+                      <X className="h-4.5 w-4.5" />
+                    </button>
+                  </div>
+
+                  {/* Scrollable Panel Content */}
+                  <div className="flex-1 overflow-y-auto px-4 py-5 pb-10 sm:px-7 sm:py-6">
+                    {section === 'general' && (
+                      <form onSubmit={handleSave} className="space-y-6">
+                        <div>
+                          <h3 className="text-[13.5px] font-bold text-[#171715]">
+                            Identité de la boutique
+                          </h3>
+                          <p className="mt-0.5 text-[12.5px] text-[#8f8d87]">
+                            Affichée sur votre tableau de bord, vos reçus et vos
+                            relances WhatsApp.
+                          </p>
+                        </div>
+
+                        <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
+                          <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                            <div className="min-w-0 sm:max-w-[210px]">
+                              <label
+                                htmlFor="settings-shop-name"
+                                className="block text-[13px] font-semibold text-[#171715]"
+                              >
+                                Nom de la boutique
+                              </label>
+                              <p className="text-[11.5px] text-[#8f8d87]">
+                                Visible par vos clients
+                              </p>
+                            </div>
+                            <input
+                              id="settings-shop-name"
+                              type="text"
+                              value={nameInput}
+                              onChange={(e) => setNameInput(e.target.value)}
+                              className="min-h-[38px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[13.5px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:max-w-[260px]"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                            <div className="min-w-0 sm:max-w-[210px]">
+                              <label
+                                htmlFor="settings-shop-city"
+                                className="block text-[13px] font-semibold text-[#171715]"
+                              >
+                                Ville
+                              </label>
+                              <p className="text-[11.5px] text-[#8f8d87]">
+                                Localisation principale
+                              </p>
+                            </div>
+                            <input
+                              id="settings-shop-city"
+                              type="text"
+                              value={cityInput}
+                              onChange={(e) => setCityInput(e.target.value)}
+                              className="min-h-[38px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[13.5px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:max-w-[260px]"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                            <div className="min-w-0 sm:max-w-[210px]">
+                              <label
+                                htmlFor="settings-shop-phone"
+                                className="block text-[13px] font-semibold text-[#171715]"
+                              >
+                                Téléphone WhatsApp
+                              </label>
+                              <p className="text-[11.5px] text-[#8f8d87]">
+                                Pour vos reçus et commandes
+                              </p>
+                            </div>
+                            <input
+                              id="settings-shop-phone"
+                              type="tel"
+                              value={phoneInput}
+                              onChange={(e) => setPhoneInput(e.target.value)}
+                              placeholder="+227 90 00 00 00"
+                              className="min-h-[38px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[13.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:max-w-[260px]"
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-4 py-4">
+                            <div>
+                              <p className="text-[13px] font-semibold text-[#171715]">
+                                Devise &amp; langues dictées
+                              </p>
+                              <p className="text-[11.5px] text-[#8f8d87]">
+                                Français, haoussa et zarma
+                              </p>
+                            </div>
+                            <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[12px] font-medium text-[#5f5e59]">
+                              <Globe className="h-3.5 w-3.5 text-[#8f8d87]" />
+                              FCFA
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="text-[12.5px]">
+                            {savedToast ? (
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-[#3D7A3E]">
+                                <Check className="h-4 w-4" />
+                                Modifications enregistrées
+                              </span>
+                            ) : isDirty ? (
+                              <span className="text-[#8f8d87]">
+                                Modifications non enregistrées
+                              </span>
+                            ) : (
+                              <span className="text-[#a2a09a]">À jour</span>
+                            )}
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={!isDirty || !nameInput.trim()}
+                            className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#3D7A3E] px-4 text-[13px] font-semibold text-white transition hover:bg-[#2f6030] disabled:bg-[#d8d6cf] disabled:text-[#7c7a74]"
+                          >
+                            Enregistrer
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {section === 'billing' && (
+                      <div className="space-y-6">
+                        <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#171715]/10 bg-[#f7f7f4] p-5 sm:flex-row sm:items-center">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <Crown className="h-4 w-4 text-[#3D7A3E]" />
+                              <h3 className="text-[15px] font-bold text-[#171715]">
+                                Plan {settings.plan === 'pro' ? 'Pro' : 'Gratuit'}
+                              </h3>
+                            </div>
+                            <p className="mt-1 text-[12.5px] text-[#5f5e59]">
+                              {shopCount} boutique{shopCount > 1 ? 's' : ''} active
+                              {shopCount > 1 ? 's' : ''} · Assistant vocal, dettes,
+                              stocks et exports inclus.
+                            </p>
+                          </div>
+                          <Link
+                            to="/tarifs"
+                            onClick={onClose}
+                            className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0efe9]"
+                          >
+                            Voir les tarifs
+                          </Link>
+                        </div>
+
+                        <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
+                          <div className="flex items-center justify-between gap-4 py-4">
+                            <div>
+                              <p className="text-[13px] font-semibold text-[#171715]">
+                                Boutiques connectées
+                              </p>
+                              <p className="text-[11.5px] text-[#8f8d87]">
+                                Passez d&apos;un point de vente à l&apos;autre ou créez
+                                une nouvelle boutique.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onOpenShopSwitcher();
+                              }}
+                              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                            >
+                              <Store className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                              <span>Gérer ({shopCount})</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {section === 'data' && (
+                      <div className="space-y-6">
+                        <div>
+                          <h3 className="text-[13.5px] font-bold text-[#171715]">
+                            Application mobile
+                          </h3>
+                          <p className="mt-0.5 text-[12.5px] text-[#8f8d87]">
+                            Installez Zando sur l&apos;écran d&apos;accueil pour un accès
+                            instantané sans réseau.
+                          </p>
+                        </div>
+
+                        <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
+                          <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-start gap-3">
+                              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
+                              <div>
+                                <p className="text-[13px] font-semibold text-[#171715]">
+                                  {pwa.isInstalled
+                                    ? 'Zando est installé sur cet appareil'
+                                    : 'Installer sur l’écran d’accueil'}
+                                </p>
+                                <p className="text-[11.5px] text-[#8f8d87]">
+                                  {pwa.isInstalled
+                                    ? 'Mode application et hors ligne actifs.'
+                                    : 'Fonctionne comme une vraie application mobile.'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2 pl-7 sm:pl-0">
+                              {!pwa.isInstalled && pwa.isInstallable && (
+                                <button
+                                  type="button"
+                                  onClick={() => void pwa.install()}
+                                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#3D7A3E] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  <span>Installer</span>
+                                </button>
+                              )}
+                              {!pwa.isInstalled && pwa.isIOS && !pwa.isInstallable && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowIOSGuide(true)}
+                                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#3D7A3E] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                                >
+                                  <Share className="h-3.5 w-3.5" />
+                                  <span>Guide iPhone</span>
+                                </button>
+                              )}
+                              <Link
+                                to="/installer"
+                                onClick={onClose}
+                                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5 text-[#5f5e59]" />
+                                <span>Lien direct</span>
+                              </Link>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-4 py-4">
+                            <div>
+                              <p className="text-[13px] font-semibold text-[#171715]">
+                                Mises à jour de l&apos;application
+                              </p>
+                              <p className="text-[11.5px] text-[#8f8d87]">
+                                {pwa.updateMessage ||
+                                  (pwa.needRefresh
+                                    ? 'Une nouvelle version est prête.'
+                                    : 'Vérifier si une version plus récente est disponible.')}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                pwa.needRefresh
+                                  ? void pwa.applyUpdate()
+                                  : void pwa.checkForUpdates()
+                              }
+                              disabled={pwa.checkingUpdate}
+                              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] disabled:opacity-60"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${
+                                  pwa.checkingUpdate ? 'animate-spin' : ''
+                                }`}
+                              />
+                              <span>
+                                {pwa.needRefresh ? 'Mettre à jour' : 'Vérifier'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <h3 className="text-[13.5px] font-bold text-[#171715]">
+                            Exports &amp; sauvegardes
+                          </h3>
+                          <p className="mt-0.5 text-[12.5px] text-[#8f8d87]">
+                            Téléchargez vos ventes pour Excel ou une archive complète.
+                          </p>
+                        </div>
+
+                        <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
+                          <div className="flex items-center justify-between gap-4 py-4">
+                            <div className="flex items-start gap-3">
+                              <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
+                              <div>
+                                <p className="text-[13px] font-semibold text-[#171715]">
+                                  Exporter les ventes (CSV)
+                                </p>
+                                <p className="text-[11.5px] text-[#8f8d87]">
+                                  Compatible Excel et Google Sheets.
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={onExportCsv}
+                              className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                            >
+                              Exporter
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-4 py-4">
+                            <div className="flex items-start gap-3">
+                              <Download className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
+                              <div>
+                                <p className="text-[13px] font-semibold text-[#171715]">
+                                  Sauvegarde complète (JSON)
+                                </p>
+                                <p className="text-[11.5px] text-[#8f8d87]">
+                                  Produits, ventes, clients, dettes et dépenses.
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={onExportData}
+                              className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                            >
+                              Télécharger
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {section === 'account' && (
+                      <div className="space-y-6">
+                        <div className="flex flex-col gap-3 rounded-xl border border-[#171715]/10 bg-[#f7f7f4] p-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#3D7A3E] text-[14px] font-bold text-white">
+                              {initialLetter}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-[14px] font-bold text-[#171715]">
+                                {user?.email || 'Session locale'}
+                              </p>
+                              <p className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[#5f5e59]">
+                                <Shield className="h-3.5 w-3.5 shrink-0 text-[#3D7A3E]" />
+                                <span className="truncate">
+                                  {user
+                                    ? 'Compte protégé · Synchronisé'
+                                    : 'Appareil local'}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+                          {user && onSignOut && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSignOut();
+                                onClose();
+                              }}
+                              className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0efe9]"
+                            >
+                              <LogOut className="h-3.5 w-3.5 text-[#5f5e59]" />
+                              <span>Déconnexion</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {onboarding && (
+                          <div>
+                            <h3 className="mb-2 text-[13.5px] font-bold text-[#171715]">
+                              Profil d&apos;inscription
+                            </h3>
+                            <dl className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07] text-[13px]">
+                              <div className="flex items-center justify-between gap-4 py-3">
+                                <dt className="text-[#8f8d87]">Activité</dt>
+                                <dd className="font-medium text-[#171715]">
+                                  {getBusinessTypeLabel(onboarding.businessType)}
+                                </dd>
+                              </div>
+                              <div className="flex items-center justify-between gap-4 py-3">
+                                <dt className="text-[#8f8d87]">Taille</dt>
+                                <dd className="font-medium text-[#171715]">
+                                  {getShopSizeLabel(onboarding.shopSize)}
+                                </dd>
+                              </div>
+                              <div className="flex items-center justify-between gap-4 py-3">
+                                <dt className="text-[#8f8d87]">Découvert via</dt>
+                                <dd className="font-medium text-[#171715]">
+                                  {getAcquisitionSourceLabel(
+                                    onboarding.acquisitionSource
+                                  )}
+                                </dd>
+                              </div>
+                              {goalLabels.length > 0 && (
+                                <div className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                                  <dt className="shrink-0 text-[#8f8d87]">
+                                    Priorités
+                                  </dt>
+                                  <dd className="flex flex-wrap gap-x-2 gap-y-1 text-left sm:justify-end">
+                                    {goalLabels.map((label) => (
+                                      <span
+                                        key={label}
+                                        className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#171715]"
+                                      >
+                                        <CheckCircle2 className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                                        {label}
+                                      </span>
+                                    ))}
+                                  </dd>
+                                </div>
+                              )}
+                            </dl>
+                          </div>
+                        )}
+
+                        <div className="rounded-xl border border-[#b42318]/20 bg-[#fdf7f6] p-4">
+                          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                            <div>
+                              <h3 className="text-[13.5px] font-bold text-[#912018]">
+                                Réinitialiser l&apos;appareil
+                              </h3>
+                              <p className="mt-0.5 text-[12px] text-[#7a271a]/80">
+                                Efface le cache local de cette boutique sur cet
+                                appareil. Action irréversible.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowResetConfirm(true)}
+                              className="inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#b42318]/25 bg-white px-3 text-[12.5px] font-semibold text-[#b42318] transition hover:bg-[#fee4e2]"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Tout effacer</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Fermer les paramètres"
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23221f]/10 bg-white text-[#23221f] transition hover:bg-[#f2efe9]"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              {/* Plan Card */}
-              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#3D7A3E]/20 bg-[#eef4ed] p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-[#3D7A3E]">
-                    <Crown className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-[#23221f]">
-                      Plan {settings.plan === 'pro' ? 'Pro' : 'Gratuit'}
-                    </p>
-                    <p className="text-xs font-medium text-[#5c5953]">
-                      {shopCount} boutique{shopCount > 1 ? 's' : ''} · dictée vocale &amp; exports
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenShopSwitcher();
-                  }}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#3D7A3E]/20 bg-white px-3 text-xs font-semibold text-[#3D7A3E] transition hover:bg-[#f7faf6]"
-                >
-                  <Store className="h-3.5 w-3.5" />
-                  <span>Boutiques</span>
-                </button>
-              </div>
-
-              <form
-                onSubmit={handleSave}
-                className="mt-4 space-y-3 rounded-xl border border-[#23221f]/10 bg-white p-4"
-              >
-                <p className="text-sm font-bold text-[#23221f]">
-                  Informations de la boutique
-                </p>
-                <div>
-                  <label
-                    htmlFor="settings-shop-name"
-                    className="mb-1 block text-xs font-semibold text-[#5c5953]"
-                  >
-                    Nom
-                  </label>
-                  <input
-                    id="settings-shop-name"
-                    type="text"
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 px-3.5 text-sm text-[#23221f] focus:border-[#23221f] focus:outline-none"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="settings-shop-city"
-                      className="mb-1 block text-xs font-semibold text-[#5c5953]"
-                    >
-                      Ville
-                    </label>
-                    <input
-                      id="settings-shop-city"
-                      type="text"
-                      value={cityInput}
-                      onChange={(e) => setCityInput(e.target.value)}
-                      className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 px-3.5 text-sm text-[#23221f] focus:border-[#23221f] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="settings-shop-phone"
-                      className="mb-1 block text-xs font-semibold text-[#5c5953]"
-                    >
-                      Téléphone
-                    </label>
-                    <input
-                      id="settings-shop-phone"
-                      type="tel"
-                      value={phoneInput}
-                      onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="+227..."
-                      className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 px-3.5 text-sm text-[#23221f] focus:border-[#23221f] focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  className="min-h-[44px] w-full rounded-lg bg-[#23221f] text-sm font-semibold text-[#f7f6f3] transition hover:bg-black"
-                >
-                  Enregistrer
-                </button>
-                {savedMsg && (
-                  <p className="text-center text-sm font-semibold text-[#3D7A3E]">
-                    {savedMsg}
-                  </p>
-                )}
-              </form>
-
-              <div className="mt-4 space-y-2.5">
-                <PWAInstallButton />
-
-                <Link
-                  to="/installer"
-                  onClick={onClose}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#3D7A3E]/25 bg-[#eef4ed] px-4 text-xs font-semibold text-[#3D7A3E] transition hover:bg-[#e1ede0]"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>Ouvrir le lien direct d&apos;installation PWA</span>
-                </Link>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={onExportCsv}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#23221f]/12 bg-white px-3 text-sm font-semibold text-[#23221f] transition hover:bg-[#f2efe9]"
-                  >
-                    <FileSpreadsheet className="h-4 w-4 text-[#3D7A3E]" />
-                    <span>Ventes CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onExportData}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#23221f]/12 bg-white px-3 text-sm font-semibold text-[#23221f] transition hover:bg-[#f2efe9]"
-                  >
-                    <Download className="h-4 w-4 text-[#3D7A3E]" />
-                    <span>Sauvegarde JSON</span>
-                  </button>
-                </div>
-
-                {user && onSignOut && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSignOut();
-                      onClose();
-                    }}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#23221f]/12 bg-white px-5 text-sm font-semibold text-[#23221f] transition hover:bg-[#f2efe9]"
-                  >
-                    <LogOut className="h-4 w-4 text-[#5c5953]" />
-                    <span>Se déconnecter</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowResetConfirm(true)}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#b42318]/18 bg-[#fdf4f3] px-5 text-sm font-semibold text-[#b42318] transition hover:bg-[#fae7e5]"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>Tout effacer</span>
-                </button>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {showIOSGuide && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowIOSGuide(false)}
+        >
+          <div
+            className="w-full max-w-[380px] rounded-xl border border-[#171715]/10 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-[16px] font-bold text-[#171715]">
+                Installer Zando sur iPhone
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowIOSGuide(false)}
+                aria-label="Fermer"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5f5e59] hover:bg-[#f5f5f2]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <ol className="mt-3 space-y-2 text-[13.5px] leading-relaxed text-[#5f5e59]">
+              <li>
+                1. Touchez <strong className="text-[#171715]">Partager</strong>{' '}
+                en bas de Safari.
+              </li>
+              <li>
+                2. Choisissez{' '}
+                <strong className="text-[#171715]">
+                  Sur l&apos;écran d&apos;accueil
+                </strong>
+                .
+              </li>
+              <li>
+                3. Appuyez sur{' '}
+                <strong className="text-[#171715]">Ajouter</strong>.
+              </li>
+            </ol>
+            <button
+              type="button"
+              onClick={() => setShowIOSGuide(false)}
+              className="mt-5 flex min-h-[40px] w-full items-center justify-center rounded-lg bg-[#3D7A3E] text-[13.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+            >
+              Compris
+            </button>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={showResetConfirm}

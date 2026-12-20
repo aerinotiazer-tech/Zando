@@ -219,7 +219,7 @@ export function DashboardView({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       {/* Offline Queue Banner */}
       {queuedCount > 0 && (
         <button
@@ -266,20 +266,33 @@ export function DashboardView({
       ) : null}
 
       {/* Quick Actions Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-2 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-2.5 lg:space-y-0">
+        {/* Mobile Primary Pair */}
+        <div className="grid grid-cols-2 gap-2 lg:hidden">
           <button
             type="button"
             onClick={onOpenQuickSale}
-            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3.5 text-[13px] font-semibold text-white shadow-[0_1px_2px_rgba(23,23,21,0.1)] transition hover:bg-[#2f6030] lg:hidden"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3 text-[13px] font-semibold text-white shadow-[0_1px_2px_rgba(23,23,21,0.1)] transition hover:bg-[#2f6030]"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span>Nouvelle vente</span>
           </button>
           <button
             type="button"
             onClick={onOpenQuickPurchase}
-            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f0f0ec]"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f0f0ec]"
+          >
+            <PackagePlus className="h-4 w-4 shrink-0 text-[#3D7A3E]" />
+            <span>Approvisionner</span>
+          </button>
+        </div>
+
+        {/* Mobile Secondary Scroll Row */}
+        <div className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible lg:pb-0">
+          <button
+            type="button"
+            onClick={onOpenQuickPurchase}
+            className="hidden min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f0f0ec] lg:inline-flex"
           >
             <PackagePlus className="h-3.5 w-3.5 text-[#3D7A3E]" />
             <span>Approvisionner</span>
@@ -287,7 +300,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={onOpenAddExpense}
-            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f0f0ec]"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0f0ec] lg:min-h-[38px] lg:text-[13px]"
           >
             <Receipt className="h-3.5 w-3.5 text-[#9a5b13]" />
             <span>Dépense</span>
@@ -301,10 +314,22 @@ export function DashboardView({
                     'Que dois-je commander chez mon fournisseur ? Donne les quantités et le coût estimé.',
                 })
               }
-              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f0f0ec]"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0f0ec] lg:min-h-[38px] lg:text-[13px]"
             >
               <ShoppingCart className="h-3.5 w-3.5 text-[#3D7A3E]" />
               <span>Commande IA</span>
+            </button>
+          )}
+          {lowStockCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('stock')}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#b42318]/20 bg-[#fdf4f3] px-3 text-[12px] font-semibold text-[#b42318] transition hover:brightness-[0.98] lg:hidden"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>
+                {lowStockCount} stock{lowStockCount > 1 ? 's' : ''} bas
+              </span>
             </button>
           )}
         </div>
@@ -313,7 +338,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigateTab('stock')}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#b42318]/20 bg-[#fdf4f3] px-3 text-[12px] font-semibold text-[#b42318] transition hover:brightness-[0.98]"
+            className="hidden min-h-[34px] items-center gap-1.5 rounded-lg border border-[#b42318]/20 bg-[#fdf4f3] px-3 text-[12px] font-semibold text-[#b42318] transition hover:brightness-[0.98] lg:inline-flex"
           >
             <AlertTriangle className="h-3.5 w-3.5" />
             <span>
@@ -386,81 +411,115 @@ export function DashboardView({
         aria-label="Indicateurs clés de la boutique"
         className="zando-surface grid grid-cols-2 divide-y divide-[#171715]/[0.07] overflow-hidden lg:grid-cols-4 lg:divide-x lg:divide-y-0"
       >
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-[#5f5e59]">
-            <p className="text-[12px] font-medium">Ventes du jour</p>
-            <BarChart3 className="h-3.5 w-3.5 text-[#8f8d87]" />
+        <div className="p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-1 text-[#5f5e59]">
+            <p className="truncate text-[11.5px] font-medium sm:text-[12px]">Ventes du jour</p>
+            <BarChart3 className="h-3.5 w-3.5 shrink-0 text-[#8f8d87]" />
           </div>
           <AnimatedNumber
             value={todaySales.total}
             suffix="F"
-            className="mt-2 block text-[24px] font-extrabold leading-none tracking-[-0.035em] text-[#171715] tabular-nums sm:text-[27px]"
+            className="mt-1.5 block text-[21px] font-extrabold leading-none tracking-[-0.035em] text-[#171715] tabular-nums sm:mt-2 sm:text-[27px]"
           />
-          <p className="mt-2 text-[11.5px] text-[#8f8d87] tabular-nums">
-            {todaySales.count} vente{todaySales.count > 1 ? 's' : ''} enregistrée{todaySales.count > 1 ? 's' : ''}
+          <p className="mt-1.5 truncate text-[11px] text-[#8f8d87] tabular-nums sm:mt-2 sm:text-[11.5px]">
+            {todaySales.count} vente{todaySales.count > 1 ? 's' : ''}
           </p>
         </div>
 
-        <div className="border-l border-[#171715]/[0.07] p-4 sm:p-5 lg:border-l-0">
-          <div className="flex items-center justify-between text-[#5f5e59]">
-            <p className="text-[12px] font-medium">Encaissé aujourd&apos;hui</p>
-            <Wallet className="h-3.5 w-3.5 text-[#3D7A3E]" />
+        <div className="border-l border-[#171715]/[0.07] p-3.5 sm:p-5 lg:border-l-0">
+          <div className="flex items-center justify-between gap-1 text-[#5f5e59]">
+            <p className="truncate text-[11.5px] font-medium sm:text-[12px]">Encaissé</p>
+            <Wallet className="h-3.5 w-3.5 shrink-0 text-[#3D7A3E]" />
           </div>
           <AnimatedNumber
             value={todayCashIn}
             suffix="F"
-            className="mt-2 block text-[24px] font-extrabold leading-none tracking-[-0.035em] text-[#3D7A3E] tabular-nums sm:text-[27px]"
+            className="mt-1.5 block text-[21px] font-extrabold leading-none tracking-[-0.035em] text-[#3D7A3E] tabular-nums sm:mt-2 sm:text-[27px]"
           />
-          <p className="mt-2 text-[11.5px] text-[#8f8d87]">
-            Comptant · remboursements
+          <p className="mt-1.5 truncate text-[11px] text-[#8f8d87] sm:mt-2 sm:text-[11.5px]">
+            <span className="sm:hidden">Comptant &amp; remb.</span>
+            <span className="hidden sm:inline">Comptant · remboursements</span>
           </p>
         </div>
 
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-[#5f5e59]">
-            <p className="text-[12px] font-medium">Bénéfice net (7j)</p>
-            <TrendingUp className="h-3.5 w-3.5 text-[#8f8d87]" />
+        <div className="p-3.5 sm:p-5">
+          <div className="flex items-center justify-between gap-1 text-[#5f5e59]">
+            <p className="truncate text-[11.5px] font-medium sm:text-[12px]">Bénéfice (7j)</p>
+            <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[#8f8d87]" />
           </div>
           <AnimatedNumber
             value={weekly.weekProfit}
             suffix="F"
-            className={`mt-2 block text-[24px] font-extrabold leading-none tracking-[-0.035em] tabular-nums sm:text-[27px] ${
+            className={`mt-1.5 block text-[21px] font-extrabold leading-none tracking-[-0.035em] tabular-nums sm:mt-2 sm:text-[27px] ${
               weekly.weekProfit < 0 ? 'text-[#b42318]' : 'text-[#171715]'
             }`}
           />
-          <p className="mt-2 text-[11.5px] text-[#8f8d87] tabular-nums">
-            Marge {formatFCFA(weekly.weekMargin, 'F')} · Dép. {formatFCFA(weekly.weekExpenses, 'F')}
+          <p className="mt-1.5 truncate text-[11px] text-[#8f8d87] tabular-nums sm:mt-2 sm:text-[11.5px]">
+            <span className="sm:hidden">Dép. {formatFCFA(weekly.weekExpenses, 'F')}</span>
+            <span className="hidden sm:inline">
+              Marge {formatFCFA(weekly.weekMargin, 'F')} · Dép. {formatFCFA(weekly.weekExpenses, 'F')}
+            </span>
           </p>
         </div>
 
-        <div className="border-l border-[#171715]/[0.07] p-4 sm:p-5 lg:border-l-0">
-          <div className="flex items-center justify-between text-[#5f5e59]">
-            <p className="text-[12px] font-medium">Crédits clients</p>
-            <Clock className="h-3.5 w-3.5 text-[#b42318]/80" />
+        <div className="border-l border-[#171715]/[0.07] p-3.5 sm:p-5 lg:border-l-0">
+          <div className="flex items-center justify-between gap-1 text-[#5f5e59]">
+            <p className="truncate text-[11.5px] font-medium sm:text-[12px]">Crédits clients</p>
+            <Clock className="h-3.5 w-3.5 shrink-0 text-[#b42318]/80" />
           </div>
           <AnimatedNumber
             value={unpaid.total}
             suffix="F"
-            className={`mt-2 block text-[24px] font-extrabold leading-none tracking-[-0.035em] tabular-nums sm:text-[27px] ${
+            className={`mt-1.5 block text-[21px] font-extrabold leading-none tracking-[-0.035em] tabular-nums sm:mt-2 sm:text-[27px] ${
               unpaid.total > 0 ? 'text-[#b42318]' : 'text-[#171715]'
             }`}
           />
-          <p className="mt-2 text-[11.5px] text-[#8f8d87] tabular-nums">
-            {unpaid.groups.length} client{unpaid.groups.length > 1 ? 's' : ''} en attente
+          <p className="mt-1.5 truncate text-[11px] text-[#8f8d87] tabular-nums sm:mt-2 sm:text-[11.5px]">
+            {unpaid.groups.length} client{unpaid.groups.length > 1 ? 's' : ''}
           </p>
         </div>
       </motion.section>
 
       {/* Main Workspace Grid: AI Command + Profit Chart | Debts Panel */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="flex flex-col gap-4 lg:col-span-7">
-          {/* Sleek SaaS AI Command Bar */}
+      <div className="grid min-w-0 gap-4 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
+          {/* Mobile AI Quick Shortcuts (no duplicate input over floating ChatBar) */}
+          <section
+            aria-label="Raccourcis de l'assistant"
+            className="min-w-0 lg:hidden"
+          >
+            <div className="flex items-center justify-between px-0.5 pb-1.5">
+              <span className="text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[#8f8d87]">
+                Raccourcis assistant
+              </span>
+              <span className="font-mono text-[10.5px] text-[#8f8d87]">
+                FR · HA · ZR
+              </span>
+            </div>
+            <div className="relative">
+              <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 pr-8">
+                {QUICK_PROMPTS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => onOpenChat({ prompt: item.prompt })}
+                    className="min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border border-[#171715]/10 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:border-[#3D7A3E]/30 hover:bg-[#eff4ee]"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#f5f5f2] to-transparent" />
+            </div>
+          </section>
+
+          {/* Sleek SaaS AI Command Bar (Desktop) */}
           <section
             aria-label="Saisie rapide vocale ou écrite"
-            className="zando-surface overflow-hidden"
+            className="zando-surface hidden overflow-hidden lg:block"
           >
-            <div className="bg-gradient-to-br from-[#eff4ee] via-[#f4f7f3] to-white p-4 sm:p-5">
-              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+            <div className="bg-gradient-to-br from-[#eff4ee] via-[#f4f7f3] to-white p-5">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[14px] font-bold tracking-[-0.01em] text-[#171715]">
                   Assistant Zando
                 </h2>
@@ -494,7 +553,7 @@ export function DashboardView({
                   aria-label="Envoyer"
                   className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-md bg-[#3D7A3E] px-3.5 text-[13px] font-semibold text-white transition hover:bg-[#2f6030]"
                 >
-                  <span className="hidden sm:inline">Envoyer</span>
+                  <span>Envoyer</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </form>
@@ -545,7 +604,7 @@ export function DashboardView({
 
         {/* Right: Unpaid Customer Credits */}
         <section
-          className="zando-surface flex flex-col p-5 lg:col-span-5"
+          className="zando-surface flex min-w-0 flex-col p-5 lg:col-span-5"
           aria-label="Clients qui doivent de l'argent"
         >
           <div className="flex items-start justify-between gap-3 border-b border-[#171715]/[0.07] pb-3">

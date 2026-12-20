@@ -716,7 +716,7 @@ export function BoutiqueApp() {
   return (
     <>
       <ServiceWorkerRegistrar />
-      <div className="relative mx-auto flex min-h-screen w-full max-w-[480px] bg-[#f5f5f2] lg:max-w-[1440px] lg:gap-0 lg:px-0 lg:py-0">
+      <div className="relative mx-auto flex min-h-screen w-full bg-[#f5f5f2] lg:max-w-[1440px] lg:gap-0 lg:px-0 lg:py-0">
         {/* Desktop Flagship SaaS Sidebar */}
         <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[248px] lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-[#171715]/[0.08] lg:bg-white lg:p-3.5">
           <div className="space-y-4">
@@ -919,8 +919,8 @@ export function BoutiqueApp() {
             </div>
           )}
 
-          {/* Unified Workspace Header (SaaS Topbar on Desktop, Brand Header on Mobile) */}
-          <header className="flex items-center justify-between gap-3 px-4 pb-3 pt-4 lg:sticky lg:top-0 lg:z-30 lg:h-[60px] lg:border-b lg:border-[#171715]/[0.08] lg:bg-white/90 lg:px-7 lg:py-0 lg:backdrop-blur-md">
+          {/* Unified Workspace Header (Sticky on both Mobile & Desktop) */}
+          <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[#171715]/[0.07] bg-white/95 px-4 py-3 backdrop-blur-md lg:z-30 lg:h-[60px] lg:border-[#171715]/[0.08] lg:bg-white/90 lg:px-7 lg:py-0">
             <div className="flex min-w-0 items-center gap-2.5">
               <BrandLogo size={32} className="lg:hidden" />
               <div className="min-w-0">
@@ -979,7 +979,7 @@ export function BoutiqueApp() {
           </header>
 
           {/* Scrollable Content with subtle tab animation */}
-          <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-[156px] lg:px-7 lg:py-6 lg:pb-12">
+          <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-[156px] pt-3.5 lg:px-7 lg:py-6 lg:pb-12">
             <motion.div
               key={activeTab}
               initial={{ opacity: 0, y: 6 }}
@@ -1029,8 +1029,8 @@ export function BoutiqueApp() {
           </main>
         </div>
 
-        {/* Fixed Bottom AI Chat Bar + Tab Bar (Mobile & Tablet) */}
-        <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-[480px] lg:hidden">
+        {/* Fixed Bottom AI Chat Bar + Tab Bar (Mobile & Tablet, full width) */}
+        <div className="fixed inset-x-0 bottom-0 z-30 w-full lg:hidden">
           <ChatBar onOpenChat={handleOpenChat} />
           <BottomTabBar
             activeTab={activeTab}

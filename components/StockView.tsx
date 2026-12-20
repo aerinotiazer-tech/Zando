@@ -144,27 +144,27 @@ export function StockView({
         </div>
 
         <div className="mt-4 flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#23221f]/45" />
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8f8d87]" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Chercher un produit..."
+              placeholder="Rechercher..."
               aria-label="Chercher un produit"
-              className="min-h-[44px] w-full rounded-lg border border-[#23221f]/12 bg-[#f7f6f3] pl-10 pr-3.5 text-sm text-[#23221f] placeholder:text-[#23221f]/45 focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
+              className="min-h-[42px] w-full rounded-lg border border-[#171715]/12 bg-[#f7f7f4] pl-9 pr-3 text-[13.5px] text-[#171715] placeholder:text-[#8f8d87] focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
             />
           </div>
           <button
             type="button"
             onClick={() => setOnlyLow((prev) => !prev)}
-            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border px-3.5 text-[13.5px] font-semibold transition ${
+            className={`inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-semibold transition sm:px-3.5 sm:text-[13.5px] ${
               onlyLow
                 ? 'border-[#b42318] bg-[#b42318] text-white'
-                : 'border-[#23221f]/12 bg-[#f7f6f3] text-[#23221f] hover:bg-[#efede6]'
+                : 'border-[#171715]/12 bg-[#f7f7f4] text-[#171715] hover:bg-[#efefeb]'
             }`}
           >
-            <AlertTriangle className="h-4 w-4" />
+            <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>Stock bas</span>
           </button>
         </div>

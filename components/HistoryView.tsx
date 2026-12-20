@@ -152,27 +152,29 @@ export function HistoryView({
         <h2 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#23221f]">
           Historique des opérations
         </h2>
-        <div
-          role="tablist"
-          aria-label="Filtrer l'historique"
-          className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-0.5"
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={filter === tab.id}
-              onClick={() => setFilter(tab.id)}
-              className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-lg border px-3.5 text-[13px] font-semibold transition ${
-                filter === tab.id
-                  ? 'border-[#171614] bg-[#171614] text-white'
-                  : 'border-[#23221f]/10 bg-[#f7f6f3] text-[#23221f]/75 hover:bg-[#efede6]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="relative mt-3">
+          <div
+            role="tablist"
+            aria-label="Filtrer l'historique"
+            className="no-scrollbar flex gap-1 overflow-x-auto pb-0.5 sm:gap-1.5"
+          >
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === tab.id}
+                onClick={() => setFilter(tab.id)}
+                className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-[11.5px] font-semibold transition sm:min-h-[38px] sm:px-3.5 sm:text-[13px] ${
+                  filter === tab.id
+                    ? 'border-[#171715] bg-[#171715] text-white'
+                    : 'border-[#171715]/10 bg-[#f7f7f4] text-[#5f5e59] hover:bg-[#efefeb] hover:text-[#171715]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 

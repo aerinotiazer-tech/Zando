@@ -224,13 +224,13 @@ export function LandingMosaicPage() {
             {/* Left Value Prop */}
             <div className="flex flex-col justify-between p-7 sm:p-10 lg:col-span-6 lg:border-r lg:border-[#171715]/[0.08] lg:p-12">
               <div>
-                <div className="flex items-center gap-3 text-[12.5px] font-medium text-[#5f5e59]">
-                  <BrandLogo size={30} />
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] font-medium text-[#5f5e59] sm:text-[12.5px]">
+                  <BrandLogo size={26} />
                   <span>Niamey</span>
                   <span aria-hidden="true" className="text-[#b8b6af]">·</span>
                   <span>FCFA</span>
                   <span aria-hidden="true" className="text-[#b8b6af]">·</span>
-                  <span>Français, haoussa et zarma</span>
+                  <span>FR, haoussa et zarma</span>
                 </div>
 
                 <h1 className="mt-7 text-[36px] font-extrabold leading-[1.06] tracking-[-0.038em] text-[#171715] sm:text-[46px] lg:text-[52px] [text-wrap:balance]">
@@ -247,17 +247,17 @@ export function LandingMosaicPage() {
                 </p>
               </div>
 
-              <div className="mt-9 flex flex-wrap items-center gap-2.5">
+              <div className="mt-7 flex flex-col gap-2.5 sm:mt-9 sm:flex-row sm:flex-wrap sm:items-center">
                 <Link
                   to="/connexion"
-                  className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-5 text-[14px] font-semibold text-white shadow-[0_1px_2px_rgba(23,23,21,0.12),0_4px_12px_-4px_rgba(61,122,62,0.45)] transition hover:bg-[#2f6030]"
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-5 text-[14px] font-semibold text-white shadow-[0_1px_2px_rgba(23,23,21,0.12),0_4px_12px_-4px_rgba(61,122,62,0.45)] transition hover:bg-[#2f6030] sm:min-h-[44px]"
                 >
                   <span>Démarrer gratuitement</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
                   to="/installer"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-4 text-[14px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-4 text-[14px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[44px]"
                 >
                   <Download className="h-4 w-4 text-[#3D7A3E]" />
                   <span>Installer l&apos;app</span>
@@ -269,17 +269,17 @@ export function LandingMosaicPage() {
             <div className="zando-hero-stage zando-tilt-stage flex flex-col justify-center p-5 sm:p-8 lg:col-span-6 lg:p-10">
               <div className="zando-tilt-card overflow-hidden rounded-xl border border-[#171715]/10 bg-white">
                 {/* Browser-style SaaS titlebar */}
-                <div className="flex items-center justify-between border-b border-[#171715]/[0.07] bg-[#fafaf8] px-4 py-2.5">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2 border-b border-[#171715]/[0.07] bg-[#fafaf8] px-3.5 py-2.5 sm:px-4">
+                  <div className="flex min-w-0 items-center gap-2">
                     <BrandLogo size={18} />
-                    <span className="text-[12px] font-semibold text-[#171715]">
+                    <span className="truncate text-[12px] font-semibold text-[#171715]">
                       Épicerie Plateau
                     </span>
-                    <span className="text-[11px] text-[#8f8d87]">
+                    <span className="hidden truncate text-[11px] text-[#8f8d87] sm:inline">
                       / Tableau de bord
                     </span>
                   </div>
-                  <span className="font-mono text-[10.5px] font-medium text-[#3D7A3E]">
+                  <span className="shrink-0 font-mono text-[10.5px] font-medium text-[#3D7A3E]">
                     Synchronisé
                   </span>
                 </div>

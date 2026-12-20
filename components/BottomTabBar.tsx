@@ -41,8 +41,9 @@ export function BottomTabBar({
   return (
     <nav
       aria-label="Navigation principale"
-      className="pb-safe grid grid-cols-4 border-t border-[#23221f]/[0.09] bg-white/95 backdrop-blur-sm"
+      className="pb-safe border-t border-[#171715]/[0.08] bg-white/95 backdrop-blur-md"
     >
+      <div className="mx-auto grid max-w-[680px] grid-cols-4">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const active = activeTab === tab.id;
@@ -76,6 +77,8 @@ export function BottomTabBar({
           </button>
         );
       })}
+      </div>
+      </div>
     </nav>
   );
 }

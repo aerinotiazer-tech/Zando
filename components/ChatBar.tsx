@@ -24,8 +24,8 @@ export function ChatBar({ onOpenChat }: ChatBarProps) {
   }, []);
 
   return (
-    <div className="border-t border-[#23221f]/[0.09] bg-[#f6f5f1]/95 px-3 py-2 backdrop-blur-sm">
-      <div className="flex min-h-[48px] items-center gap-1.5 rounded-lg border border-[#23221f]/12 bg-white pl-3 pr-1.5">
+    <div className="border-t border-[#171715]/[0.08] bg-white/95 px-3 py-2 backdrop-blur-md">
+      <div className="mx-auto flex min-h-[46px] max-w-[680px] items-center gap-1.5 rounded-xl border border-[#171715]/12 bg-[#f7f7f4] pl-3 pr-1.5 transition focus-within:border-[#3D7A3E]">
         <button
           type="button"
           onClick={() => onOpenChat()}

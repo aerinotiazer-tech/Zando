@@ -5,6 +5,9 @@
   "observability": {
     "enabled": true
   },
+  "vars": {
+    "SUPABASE_URL": "https://ecupxwaiubqrudleiprp.supabase.co"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

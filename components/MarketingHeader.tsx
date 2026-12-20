@@ -9,6 +9,7 @@ const NAV_LINKS = [
   { href: '/?home=1', match: '/', label: 'Accueil' },
   { href: '/comment-ca-marche', match: '/comment-ca-marche', label: 'Fonctionnement' },
   { href: '/tarifs', match: '/tarifs', label: 'Tarifs' },
+  { href: '/ambassadeurs', match: '/ambassadeurs', label: 'Ambassadeurs' },
   { href: '/installer', match: '/installer', label: 'Installer' },
 ];
 

@@ -313,3 +313,85 @@ export interface ChatMessage {
     audioMimeType?: string;
   };
 }
+
+export type AmbassadorChannel =
+  | 'whatsapp'
+  | 'tiktok'
+  | 'facebook'
+  | 'terrain'
+  | 'autre';
+
+export type PayoutMethod =
+  | 'airtel_money'
+  | 'moov_money'
+  | 'nita'
+  | 'amana';
+
+export type AmbassadorStatus = 'pending' | 'active' | 'paused' | 'rejected';
+
+export interface ReferralProfile {
+  userId: string;
+  referralCode: string;
+  referredByCode?: string | null;
+  proBonusDays: number;
+  rewardBalanceFcfa: number;
+  createdAt: string;
+}
+
+export interface ReferralRecord {
+  id: string;
+  referrerUserId: string;
+  referrerCode: string;
+  referredUserId: string;
+  referredShopId?: string | null;
+  referredShopName: string;
+  referredCity: string;
+  status: 'signed_up' | 'shop_active' | 'pro_converted';
+  referrerRewardDays: number;
+  commissionFcfa: number;
+  createdAt: string;
+  activatedAt?: string | null;
+}
+
+export interface AmbassadorProfile {
+  userId: string;
+  email?: string;
+  fullName: string;
+  city: string;
+  phone: string;
+  channel: AmbassadorChannel;
+  handle?: string;
+  customCode: string;
+  status: AmbassadorStatus;
+  tier: 'terrain' | 'createur' | 'partenaire';
+  commissionPerShopFcfa: number;
+  proRevsharePercent: number;
+  payoutMethod: PayoutMethod;
+  payoutAccount?: string;
+  notes?: string;
+  createdAt: string;
+  approvedAt?: string | null;
+}
+
+export interface AmbassadorPayout {
+  id: string;
+  ambassadorUserId: string;
+  amountFcfa: number;
+  payoutMethod: PayoutMethod;
+  payoutAccount: string;
+  status: 'pending' | 'paid' | 'rejected';
+  createdAt: string;
+  paidAt?: string | null;
+}
+
+export interface ReferralSummaryStats {
+  totalInvited: number;
+  activeShops: number;
+  proConversions: number;
+  earnedProDays: number;
+  earnedFcfa: number;
+  paidFcfa: number;
+  pendingPayoutFcfa: number;
+  availableFcfa: number;
+}
+

@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  Gift,
   Globe,
   HardDrive,
   LogOut,
@@ -31,11 +32,18 @@ import {
   getShopSizeLabel,
 } from '@/lib/onboardingMeta';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ReferralAmbassadorPanel } from './ReferralAmbassadorPanel';
 
-type SettingsSection = 'general' | 'billing' | 'data' | 'account';
+export type SettingsSection =
+  | 'general'
+  | 'billing'
+  | 'referral'
+  | 'data'
+  | 'account';
 
 interface SettingsModalProps {
   open: boolean;
+  initialSection?: SettingsSection;
   settings: ShopSettings;
   user: AuthUserProfile | null;
   shopCount: number;
@@ -69,6 +77,12 @@ const SECTIONS: Array<{
     icon: Crown,
   },
   {
+    id: 'referral',
+    label: 'Parrainage & Ambassadeurs',
+    shortLabel: 'Parrainage',
+    icon: Gift,
+  },
+  {
     id: 'data',
     label: 'Application & Données',
     shortLabel: 'Données',
@@ -84,6 +98,7 @@ const SECTIONS: Array<{
 
 export function SettingsModal({
   open,
+  initialSection = 'general',
   settings,
   user,
   shopCount,
@@ -98,7 +113,7 @@ export function SettingsModal({
   onResetAll,
   onSignOut,
 }: SettingsModalProps) {
-  const [section, setSection] = useState<SettingsSection>('general');
+  const [section, setSection] = useState<SettingsSection>(initialSection);
   const [nameInput, setNameInput] = useState(settings.shopName);
   const [cityInput, setCityInput] = useState(settings.city || 'Niamey');
   const [phoneInput, setPhoneInput] = useState(settings.phone || '');
@@ -108,12 +123,13 @@ export function SettingsModal({
   const pwa = usePWAInstall();
 
   const [prevKey, setPrevKey] = useState(
-    `${open}-${settings.shopName}-${settings.city || ''}-${settings.phone || ''}`
+    `${open}-${initialSection}-${settings.shopName}-${settings.city || ''}-${settings.phone || ''}`
   );
-  const currentKey = `${open}-${settings.shopName}-${settings.city || ''}-${settings.phone || ''}`;
+  const currentKey = `${open}-${initialSection}-${settings.shopName}-${settings.city || ''}-${settings.phone || ''}`;
   if (currentKey !== prevKey) {
     setPrevKey(currentKey);
     if (open) {
+      setSection(initialSection);
       setNameInput(settings.shopName);
       setCityInput(settings.city || 'Niamey');
       setPhoneInput(settings.phone || '');
@@ -211,11 +227,11 @@ export function SettingsModal({
                   </button>
                 </div>
 
-                {/* Mobile Balanced 4-Column Tab Bar (44px+ hit targets) */}
+                {/* Mobile Horizontal Tab Bar (44px+ hit targets, zero overflow) */}
                 <div
                   role="tablist"
                   aria-label="Sections des paramètres"
-                  className="grid grid-cols-4 border-t border-[#171715]/[0.05] px-2"
+                  className="no-scrollbar flex overflow-x-auto border-t border-[#171715]/[0.05] px-2"
                 >
                   {SECTIONS.map((s) => {
                     const active = section === s.id;
@@ -226,7 +242,7 @@ export function SettingsModal({
                         role="tab"
                         aria-selected={active}
                         onClick={() => setSection(s.id)}
-                        className={`relative flex min-h-[44px] items-center justify-center whitespace-nowrap px-1 text-[13px] font-semibold transition ${
+                        className={`relative flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap px-3.5 text-[13px] font-semibold transition ${
                           active
                             ? 'text-[#171715]'
                             : 'text-[#8f8d87] hover:text-[#171715]'
@@ -567,6 +583,15 @@ export function SettingsModal({
                           </div>
                         </div>
                       </div>
+                    )}
+
+                    {section === 'referral' && (
+                      <ReferralAmbassadorPanel
+                        user={user}
+                        shopName={settings.shopName}
+                        shopCity={settings.city}
+                        shopPhone={settings.phone}
+                      />
                     )}
 
                     {section === 'data' && (

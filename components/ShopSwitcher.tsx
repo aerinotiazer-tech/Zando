@@ -12,7 +12,11 @@ interface ShopSwitcherProps {
   activeShopId: string;
   onClose: () => void;
   onSelectShop: (shopId: string) => void;
-  onCreateShop: (input: { name: string; city: string; phone?: string }) => void;
+  onCreateShop: (input: {
+    name: string;
+    city: string;
+    phone?: string;
+  }) => Promise<void> | void;
 }
 
 export function ShopSwitcher({
@@ -27,6 +31,7 @@ export function ShopSwitcher({
   const [name, setName] = useState('');
   const [city, setCity] = useState('Niamey');
   const [phone, setPhone] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const [wasOpen, setWasOpen] = useState(open);
@@ -37,6 +42,7 @@ export function ShopSwitcher({
       setName('');
       setCity('Niamey');
       setPhone('');
+      setSubmitting(false);
       setError('');
     }
   }
@@ -53,18 +59,31 @@ export function ShopSwitcher({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  const handleCreate = (e: FormEvent) => {
+  const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('Donnez un nom à votre nouvelle boutique.');
       return;
     }
-    onCreateShop({
-      name: name.trim(),
-      city: city.trim() || 'Niamey',
-      phone: phone.trim() || undefined,
-    });
-    onClose();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      await onCreateShop({
+        name: name.trim(),
+        city: city.trim() || 'Niamey',
+        phone: phone.trim() || undefined,
+      });
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de créer la boutique. Réessayez.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -169,7 +188,7 @@ export function ShopSwitcher({
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleCreate} className="space-y-4 p-4 sm:p-5">
+              <form onSubmit={(e) => void handleCreate(e)} className="space-y-4 p-4 sm:p-5">
                 <div>
                   <label
                     htmlFor="new-shop-name"
@@ -268,9 +287,10 @@ export function ShopSwitcher({
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[40px] flex-1 rounded-lg bg-[#3D7A3E] text-[13px] font-semibold text-white transition hover:bg-[#2f6030]"
+                    disabled={submitting}
+                    className="min-h-[40px] flex-1 rounded-lg bg-[#3D7A3E] text-[13px] font-semibold text-white transition hover:bg-[#2f6030] disabled:opacity-60"
                   >
-                    Créer la boutique
+                    {submitting ? 'Création…' : 'Créer la boutique'}
                   </button>
                 </div>
               </form>

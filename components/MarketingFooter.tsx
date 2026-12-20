@@ -30,6 +30,9 @@ export function MarketingFooter() {
           <Link to="/tarifs" className="transition hover:text-[#23221f]">
             Tarifs
           </Link>
+          <Link to="/ambassadeurs" className="transition hover:text-[#23221f]">
+            Ambassadeurs
+          </Link>
           <Link to="/installer" className="transition hover:text-[#23221f]">
             Installer l&apos;app
           </Link>

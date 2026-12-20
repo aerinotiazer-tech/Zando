@@ -2,10 +2,16 @@
 
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, CheckCircle2, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Gift, Lock, Mail, ShieldCheck, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { supabaseSync } from '@/lib/supabaseSync';
+import {
+  clearPendingReferralCode,
+  normalizeReferralCode,
+  readPendingReferralCode,
+  storePendingReferralCode,
+} from '@/lib/referralLogic';
 
 interface WelcomeScreenProps {
   onStartLocal?: () => void;
@@ -49,6 +55,15 @@ export function WelcomeScreen({
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [referralCode, setReferralCode] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    const paramRef = new URLSearchParams(window.location.search).get('ref');
+    if (paramRef) {
+      return storePendingReferralCode(paramRef);
+    }
+    return readPendingReferralCode();
+  });
+  const [showRefInput, setShowRefInput] = useState(false);
 
   const handleResendConfirmation = async () => {
     if (!email.trim() || resending) return;
@@ -116,6 +131,9 @@ export function WelcomeScreen({
         if (authTab === 'signin') {
           await onAuthSignIn(email.trim(), password);
         } else {
+          if (referralCode.trim()) {
+            storePendingReferralCode(referralCode);
+          }
           const res = await onAuthSignUp(email.trim(), password);
           if (res.needsEmailConfirm) {
             setAwaitingConfirm(true);
@@ -347,6 +365,77 @@ export function WelcomeScreen({
                     className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
                   />
                 </div>
+              </div>
+            )}
+
+            {supabaseActive && authTab === 'signup' && (
+              <div>
+                {referralCode && !showRefInput ? (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[#3D7A3E]/25 bg-[#eff4ee] px-3 py-2 text-[12.5px] text-[#2f6030]">
+                    <span className="flex items-center gap-2 font-medium">
+                      <Gift className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Code parrain{' '}
+                        <strong className="font-mono">{referralCode}</strong> ·
+                        14 jours Pro offerts
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearPendingReferralCode();
+                        setReferralCode('');
+                      }}
+                      aria-label="Retirer le code parrain"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#2f6030] hover:bg-[#3D7A3E]/10"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : !showRefInput ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowRefInput(true)}
+                    className="text-[12.5px] font-medium text-[#3D7A3E] hover:underline"
+                  >
+                    J&apos;ai un code parrain ou ambassadeur
+                  </button>
+                ) : (
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label
+                        htmlFor="auth-ref-code"
+                        className="block text-[12.5px] font-semibold text-[#171715]"
+                      >
+                        Code parrain / ambassadeur{' '}
+                        <span className="font-normal text-[#8f8d87]">(optionnel)</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowRefInput(false);
+                          if (!referralCode) clearPendingReferralCode();
+                        }}
+                        className="text-[12px] text-[#8f8d87] hover:text-[#171715]"
+                      >
+                        Fermer
+                      </button>
+                    </div>
+                    <input
+                      id="auth-ref-code"
+                      type="text"
+                      value={referralCode}
+                      onChange={(e) => {
+                        const clean = normalizeReferralCode(e.target.value);
+                        setReferralCode(clean);
+                        if (clean) storePendingReferralCode(clean);
+                        else clearPendingReferralCode();
+                      }}
+                      placeholder="Ex : NIAMEY10 ou ZANDO-4821"
+                      className="min-h-[42px] w-full rounded-lg border border-[#171715]/15 bg-white px-3 font-mono text-[13.5px] uppercase text-[#171715] placeholder:normal-case placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
             )}
 

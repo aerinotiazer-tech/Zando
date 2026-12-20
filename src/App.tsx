@@ -1,7 +1,8 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { LandingMosaicPage } from '@/components/LandingMosaicPage';
 import { BrandLogo } from '@/components/BrandLogo';
+import { storePendingReferralCode } from '@/lib/referralLogic';
 
 const BoutiqueApp = lazy(() =>
   import('@/components/BoutiqueApp').then((m) => ({ default: m.BoutiqueApp }))
@@ -19,6 +20,11 @@ const ConnexionPage = lazy(() =>
 );
 const InstallerPage = lazy(() =>
   import('@/src/pages/InstallerPage').then((m) => ({ default: m.InstallerPage }))
+);
+const AmbassadeursPage = lazy(() =>
+  import('@/src/pages/AmbassadeursPage').then((m) => ({
+    default: m.AmbassadeursPage,
+  }))
 );
 
 function ScrollToTop() {
@@ -38,6 +44,13 @@ function RouteFallback() {
   );
 }
 
+function ReferralRedirectPage() {
+  const { code } = useParams<{ code: string }>();
+  const saved = storePendingReferralCode(code || '');
+  const target = saved ? `/app?ref=${encodeURIComponent(saved)}` : '/app';
+  return <Navigate to={target} replace />;
+}
+
 export default function App() {
   return (
     <>
@@ -47,9 +60,11 @@ export default function App() {
           <Route path="/" element={<LandingMosaicPage />} />
           <Route path="/comment-ca-marche" element={<CommentCaMarchePage />} />
           <Route path="/tarifs" element={<TarifsPage />} />
+          <Route path="/ambassadeurs" element={<AmbassadeursPage />} />
           <Route path="/installer" element={<InstallerPage />} />
           <Route path="/connexion" element={<ConnexionPage />} />
           <Route path="/app" element={<BoutiqueApp />} />
+          <Route path="/r/:code" element={<ReferralRedirectPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

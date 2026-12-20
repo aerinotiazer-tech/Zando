@@ -3,8 +3,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 let cachedClient: SupabaseClient | null | undefined;
 
 export function isSupabaseConfigured(): boolean {
-  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
-  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+  const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+  const url = env?.VITE_SUPABASE_URL?.trim();
+  const anonKey = env?.VITE_SUPABASE_ANON_KEY?.trim();
   return Boolean(
     url &&
       anonKey &&
@@ -25,8 +26,9 @@ export function getSupabaseClient(): SupabaseClient | null {
     cachedClient = null;
     return null;
   }
-  const url = String(import.meta.env.VITE_SUPABASE_URL).trim();
-  const anonKey = String(import.meta.env.VITE_SUPABASE_ANON_KEY).trim();
+  const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+  const url = String(env?.VITE_SUPABASE_URL).trim();
+  const anonKey = String(env?.VITE_SUPABASE_ANON_KEY).trim();
   cachedClient = createClient(url, anonKey, {
     auth: {
       persistSession: true,

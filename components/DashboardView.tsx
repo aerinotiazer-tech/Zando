@@ -14,6 +14,7 @@ import {
   Clock,
   CloudOff,
   Database,
+  Gift,
   MessageCircle,
   Mic,
   PackagePlus,
@@ -51,6 +52,7 @@ interface DashboardViewProps {
   onOpenAddExpense: () => void;
   onOpenChat: (options?: { startVoice?: boolean; prompt?: string }) => void;
   onLoadDemoData?: () => void;
+  onOpenReferral?: () => void;
 }
 
 const QUICK_PROMPTS = [
@@ -97,6 +99,7 @@ export function DashboardView({
   onOpenAddExpense,
   onOpenChat,
   onLoadDemoData,
+  onOpenReferral,
 }: DashboardViewProps) {
   const [payingCustomer, setPayingCustomer] = useState<{
     name: string;
@@ -929,6 +932,29 @@ export function DashboardView({
           </div>
         )}
       </section>
+
+      {onOpenReferral && (
+        <button
+          type="button"
+          onClick={onOpenReferral}
+          className="zando-surface flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition hover:bg-[#fafaf8]"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eff4ee] text-[#3D7A3E]">
+              <Gift className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-bold text-[#171715]">
+                Inviter un commerçant · Gagnez +30 jours Pro
+              </p>
+              <p className="truncate text-[12px] text-[#5f5e59]">
+                Partagez votre lien de parrainage ou rejoignez le programme Ambassadeurs en FCFA.
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#3D7A3E]" />
+        </button>
+      )}
 
       <PaymentModal
         open={Boolean(payingCustomer)}

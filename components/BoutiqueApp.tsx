@@ -9,6 +9,7 @@ import {
   Cloud,
   CloudOff,
   Download,
+  Gift,
   History,
   Home,
   Loader2,
@@ -58,11 +59,16 @@ import { HistoryView } from './HistoryView';
 import { BottomTabBar } from './BottomTabBar';
 import { ChatBar } from './ChatBar';
 import { ChatSheet } from './ChatSheet';
-import { SettingsModal } from './SettingsModal';
+import { SettingsModal, type SettingsSection } from './SettingsModal';
 import { QuickSaleModal } from './QuickSaleModal';
 import { QuickPurchaseModal } from './QuickPurchaseModal';
 import { ExpenseModal } from './ExpenseModal';
 import { ShopSwitcher } from './ShopSwitcher';
+import {
+  clearPendingReferralCode,
+  readPendingReferralCode,
+  storePendingReferralCode,
+} from '@/lib/referralLogic';
 
 type SyncState = 'local' | 'syncing' | 'synced' | 'offline' | 'error';
 
@@ -90,6 +96,8 @@ export function BoutiqueApp() {
     text: string;
   } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection>('general');
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [quickSaleOpen, setQuickSaleOpen] = useState(false);
   const [quickPurchaseOpen, setQuickPurchaseOpen] = useState(false);
@@ -161,34 +169,53 @@ export function BoutiqueApp() {
 
   // Sync URL prompt & optional Supabase cloud state + live auth listener on mount
   useEffect(() => {
+    let cancelled = false;
     const existing = dataLayer.getSnapshot();
     const params = new URLSearchParams(window.location.search);
     const urlPrompt = params.get('prompt')?.trim();
+    const urlRef = params.get('ref')?.trim();
+    const urlOpen = params.get('open')?.trim();
 
+    if (urlRef) {
+      storePendingReferralCode(urlRef);
+    }
     if (existing.settings.onboarded) {
       window.localStorage.setItem('zando_entered_app_v1', '1');
     }
 
+    const shouldOpenReferral = urlOpen === 'referral';
+
     let timer: number | undefined;
     if (urlPrompt && existing.settings.onboarded) {
-      window.history.replaceState({}, '', window.location.pathname);
       timer = window.setTimeout(() => {
+        if (cancelled) return;
+        window.history.replaceState({}, '', window.location.pathname);
         setChatOpen(true);
         setPendingPrompt({ id: Date.now(), text: urlPrompt });
+      }, 0);
+    } else if (shouldOpenReferral && existing.settings.onboarded) {
+      timer = window.setTimeout(() => {
+        if (cancelled) return;
+        window.history.replaceState({}, '', window.location.pathname);
+        setSettingsSection('referral');
+        setSettingsOpen(true);
       }, 0);
     }
 
     const hydrateRemoteAccount = async (authUser: AuthUserProfile) => {
+      if (cancelled) return;
       setUser(authUser);
       setSyncState('syncing');
       try {
         const remoteShops = await supabaseSync.listShops();
+        if (cancelled) return;
         setShops(remoteShops);
         if (remoteShops.length > 0) {
           const activeId = dataLayer.getActiveShopId();
           const chosen =
             remoteShops.find((s) => s.id === activeId) || remoteShops[0];
           const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
+          if (cancelled) return;
           if (remoteSnap) {
             if (authUser.onboarding) {
               remoteSnap.settings.onboarding = authUser.onboarding;
@@ -197,6 +224,14 @@ export function BoutiqueApp() {
             setData(remoteSnap);
             setResetVersion((v) => v + 1);
             setSyncState('synced');
+            if (
+              shouldOpenReferral &&
+              (authUser.onboarding?.completedAt || remoteSnap.settings.onboarded)
+            ) {
+              window.history.replaceState({}, '', window.location.pathname);
+              setSettingsSection('referral');
+              setSettingsOpen(true);
+            }
           } else {
             setSyncState('error');
           }
@@ -204,8 +239,10 @@ export function BoutiqueApp() {
           setSyncState('synced');
         }
       } finally {
-        setRemoteShopsLoaded(true);
-        setAuthChecked(true);
+        if (!cancelled) {
+          setRemoteShopsLoaded(true);
+          setAuthChecked(true);
+        }
       }
     };
 
@@ -213,6 +250,7 @@ export function BoutiqueApp() {
     if (isSupabaseConfigured()) {
       let initialHydrated = false;
       unsubscribe = supabaseSync.onAuthStateChange((nextUser) => {
+        if (cancelled) return;
         setUser(nextUser);
         if (!nextUser) {
           setSyncState('local');
@@ -226,6 +264,7 @@ export function BoutiqueApp() {
       void (async () => {
         try {
           const authUser = await supabaseSync.getCurrentUser();
+          if (cancelled) return;
           if (!authUser) {
             setUser(null);
             setSyncState('local');
@@ -236,18 +275,21 @@ export function BoutiqueApp() {
           }
           await hydrateRemoteAccount(authUser);
           initialHydrated = true;
-          if (params.get('welcome') === '1') {
+          if (!cancelled && params.get('welcome') === '1') {
             window.history.replaceState({}, '', window.location.pathname);
           }
         } catch {
-          initialHydrated = true;
-          setRemoteShopsLoaded(true);
-          setAuthChecked(true);
+          if (!cancelled) {
+            initialHydrated = true;
+            setRemoteShopsLoaded(true);
+            setAuthChecked(true);
+          }
         }
       })();
     }
 
     return () => {
+      cancelled = true;
       if (timer) window.clearTimeout(timer);
       unsubscribe();
     };
@@ -335,6 +377,16 @@ export function BoutiqueApp() {
         targetShopId,
         payload.onboarding
       );
+      const pendingRef = readPendingReferralCode();
+      if (pendingRef) {
+        await supabaseSync.claimReferralCode(
+          pendingRef,
+          targetShopId,
+          payload.shopName,
+          payload.city
+        );
+        clearPendingReferralCode();
+      }
       setUser((prev) =>
         prev ? { ...prev, onboarding: payload.onboarding } : prev
       );
@@ -432,32 +484,38 @@ export function BoutiqueApp() {
     }
   };
 
-  const handleCreateShop = (input: {
+  const handleCreateShop = async (input: {
     name: string;
     city: string;
     phone?: string;
   }) => {
     if (isSupabaseConfigured() && user) {
       setSyncState('syncing');
-      void supabaseSync
-        .createShop(user.id, input.name, input.city, input.phone)
-        .then((created) => {
-          if (created) {
-            const snap = dataLayer.createShop({
-              id: created.id,
-              name: created.name,
-              city: created.city,
-              phone: created.phone,
-              plan: created.plan,
-            });
-            setData(snap);
-            setShops(dataLayer.getShops());
-            setResetVersion((v) => v + 1);
-            setSyncState('synced');
-          } else {
-            setSyncState('error');
-          }
-        });
+      const { shop: created, error } = await supabaseSync.createShopStrict(
+        user.id,
+        input.name,
+        input.city,
+        input.phone
+      );
+      if (!created) {
+        setSyncState('error');
+        throw new Error(
+          error ||
+            'Impossible de créer votre boutique sur le serveur. Vérifiez votre connexion.'
+        );
+      }
+      const snap = dataLayer.createShop({
+        id: created.id,
+        name: created.name,
+        city: created.city,
+        phone: created.phone,
+        plan: created.plan,
+      });
+      setData(snap);
+      setShops(dataLayer.getShops());
+      setResetVersion((v) => v + 1);
+      setSyncState('synced');
+      setActiveTab('dashboard');
       return;
     }
     const snap = dataLayer.createShop(input);
@@ -877,6 +935,17 @@ export function BoutiqueApp() {
               </span>
               <Mic className="h-3.5 w-3.5" />
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsSection('referral');
+                setSettingsOpen(true);
+              }}
+              className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
+            >
+              <Gift className="h-3.5 w-3.5 text-[#3D7A3E]" />
+              <span>Parrainage &amp; Ambassadeurs</span>
+            </button>
             <Link
               to="/installer"
               className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
@@ -886,7 +955,10 @@ export function BoutiqueApp() {
             </Link>
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                setSettingsSection('general');
+                setSettingsOpen(true);
+              }}
               className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
             >
               <Settings className="h-3.5 w-3.5" />
@@ -1005,7 +1077,10 @@ export function BoutiqueApp() {
               </button>
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => {
+                  setSettingsSection('general');
+                  setSettingsOpen(true);
+                }}
                 aria-label="Ouvrir les paramètres"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#171715]/12 bg-white text-[#171715] transition hover:bg-[#efefeb] lg:hidden"
               >
@@ -1033,6 +1108,10 @@ export function BoutiqueApp() {
                   onOpenAddExpense={() => setExpenseOpen(true)}
                   onOpenChat={handleOpenChat}
                   onLoadDemoData={handleLoadDemoData}
+                  onOpenReferral={() => {
+                    setSettingsSection('referral');
+                    setSettingsOpen(true);
+                  }}
                 />
               )}
               {activeTab === 'debts' && (
@@ -1125,6 +1204,7 @@ export function BoutiqueApp() {
         {/* Settings & Account Hub */}
         <SettingsModal
           open={settingsOpen}
+          initialSection={settingsSection}
           settings={data.settings}
           user={user}
           shopCount={Math.max(1, shops.length)}

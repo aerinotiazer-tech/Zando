@@ -1,11 +1,22 @@
 import type {
+  AmbassadorChannel,
+  AmbassadorPayout,
+  AmbassadorProfile,
+  AmbassadorStatus,
   AuthUserProfile,
   ChatMessage,
   OnboardingProfile,
+  PayoutMethod,
+  ReferralProfile,
+  ReferralRecord,
   ShopDataSnapshot,
   ShopSummary,
 } from '@/types/shop';
 import { getSupabaseClient } from './supabase';
+import {
+  deriveFallbackReferralCode,
+  normalizeReferralCode,
+} from './referralLogic';
 
 function extractOnboarding(meta: unknown): OnboardingProfile | undefined {
   if (!meta || typeof meta !== 'object') return undefined;
@@ -49,6 +60,24 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function isUuid(value?: string): boolean {
   return Boolean(value && UUID_RE.test(value));
+}
+
+export function generateUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export interface SyncResult {
@@ -328,28 +357,40 @@ export const supabaseSync = {
       return { shop: null, error: 'Client Supabase non configuré.' };
     }
     try {
-      const { data: sessionData } = await sb.auth.getSession();
-      const activeOwnerId = sessionData.session?.user?.id || ownerId;
-      if (!isUuid(activeOwnerId)) {
+      let { data: sessionData } = await sb.auth.getSession();
+      if (!sessionData.session?.access_token) {
+        const refreshed = await sb.auth.refreshSession();
+        sessionData = { session: refreshed.data.session };
+      }
+      const activeOwnerId =
+        sessionData.session?.user?.id || (isUuid(ownerId) ? ownerId : '');
+      if (!sessionData.session?.access_token || !isUuid(activeOwnerId)) {
         return {
           shop: null,
-          error: 'Session expirée. Déconnectez-vous puis reconnectez-vous.',
+          error:
+            'Session expirée ou non connectée. Déconnectez-vous puis reconnectez-vous.',
         };
       }
-      const { data, error } = await sb
-        .from('shops')
-        .insert({
-          owner_id: activeOwnerId,
-          name: name.trim().slice(0, 120) || 'Ma boutique',
-          city: city.trim().slice(0, 80) || 'Niamey',
-          phone: phone?.trim().slice(0, 32) || null,
-        })
-        .select('id, name, city, phone, plan, created_at')
-        .single();
 
-      if (error || !data) {
-        const msg = (error?.message || '').toLowerCase();
-        const code = error?.code || '';
+      const shopId = generateUuidV4();
+      const cleanName = name.trim().slice(0, 120) || 'Ma boutique';
+      const cleanCity = city.trim().slice(0, 80) || 'Niamey';
+      const cleanPhone = phone?.trim().slice(0, 32) || undefined;
+      const nowIso = new Date().toISOString();
+
+      // Insert with a client-generated UUID and omit .select() so PostgreSQL
+      // does not evaluate SELECT RLS (is_shop_member) inside INSERT ... RETURNING.
+      const { error } = await sb.from('shops').insert({
+        id: shopId,
+        owner_id: activeOwnerId,
+        name: cleanName,
+        city: cleanCity,
+        phone: cleanPhone ?? null,
+      });
+
+      if (error) {
+        const msg = (error.message || '').toLowerCase();
+        const code = error.code || '';
         if (
           code === '42P01' ||
           msg.includes('does not exist') ||
@@ -364,19 +405,18 @@ export const supabaseSync = {
         if (code === '42501' || msg.includes('row-level security')) {
           return {
             shop: null,
-            error:
-              'Permission Supabase refusée (RLS). Exécutez le script supabase/schema.sql puis reconnectez-vous.',
+            error: `Permission Supabase refusée (${error.message}). Vérifiez vos policies RLS puis reconnectez-vous.`,
           };
         }
         if (msg.includes('jwt') || msg.includes('token')) {
           return {
             shop: null,
-            error: 'Session expirée. Reconnectez-vous puis réessayez.',
+            error: 'Session expirée. Déconnectez-vous puis reconnectez-vous.',
           };
         }
         return {
           shop: null,
-          error: error?.message
+          error: error.message
             ? `Erreur serveur Supabase : ${error.message}`
             : 'Impossible de créer la boutique sur Supabase.',
         };
@@ -384,12 +424,12 @@ export const supabaseSync = {
 
       return {
         shop: {
-          id: String(data.id),
-          name: String(data.name),
-          city: String(data.city || 'Niamey'),
-          phone: data.phone ? String(data.phone) : undefined,
-          plan: data.plan === 'pro' ? 'pro' : 'free',
-          createdAt: String(data.created_at),
+          id: shopId,
+          name: cleanName,
+          city: cleanCity,
+          phone: cleanPhone,
+          plan: 'free',
+          createdAt: nowIso,
         },
       };
     } catch (err) {
@@ -776,5 +816,453 @@ export const supabaseSync = {
     } catch {
       return null;
     }
+  },
+
+  async validateReferralCode(code: string): Promise<{
+    valid: boolean;
+    code?: string;
+    isAmbassador?: boolean;
+    referrerName?: string | null;
+  }> {
+    const clean = normalizeReferralCode(code);
+    if (clean.length < 3) return { valid: false };
+    const sb = getSupabaseClient();
+    if (!sb) return { valid: true, code: clean };
+    try {
+      const { data, error } = await sb.rpc('validate_referral_code', {
+        p_code: clean,
+      });
+      if (error || !data || typeof data !== 'object') {
+        return { valid: true, code: clean };
+      }
+      const res = data as Record<string, unknown>;
+      return {
+        valid: Boolean(res.valid),
+        code: typeof res.code === 'string' ? res.code : clean,
+        isAmbassador: Boolean(res.is_ambassador),
+        referrerName:
+          typeof res.referrer_name === 'string' ? res.referrer_name : null,
+      };
+    } catch {
+      return { valid: true, code: clean };
+    }
+  },
+
+  async claimReferralCode(
+    code: string,
+    shopId: string | null,
+    shopName: string,
+    city = 'Niamey'
+  ): Promise<{ ok: boolean; welcomeBonusDays?: number; error?: string }> {
+    const clean = normalizeReferralCode(code);
+    if (clean.length < 3) return { ok: false, error: 'Code invalide.' };
+    const sb = getSupabaseClient();
+    if (!sb) return { ok: false };
+    try {
+      const { data, error } = await sb.rpc('claim_referral_code', {
+        p_code: clean,
+        p_shop_id: shopId && isUuid(shopId) ? shopId : null,
+        p_shop_name: shopName.trim().slice(0, 120) || 'Boutique',
+        p_city: city.trim().slice(0, 80) || 'Niamey',
+      });
+      if (error) {
+        return { ok: false, error: error.message };
+      }
+      const res = (data || {}) as Record<string, unknown>;
+      return {
+        ok: Boolean(res.ok),
+        welcomeBonusDays:
+          typeof res.welcome_bonus_days === 'number'
+            ? res.welcome_bonus_days
+            : undefined,
+        error: typeof res.error === 'string' ? res.error : undefined,
+      };
+    } catch {
+      return { ok: false };
+    }
+  },
+
+  async getReferralHubState(userId: string): Promise<{
+    profile: ReferralProfile;
+    referrals: ReferralRecord[];
+    ambassador: AmbassadorProfile | null;
+    payouts: AmbassadorPayout[];
+    isAdmin: boolean;
+    schemaMissing: boolean;
+  }> {
+    const fallbackCode = deriveFallbackReferralCode(userId);
+    const fallbackProfile: ReferralProfile = {
+      userId,
+      referralCode: fallbackCode,
+      referredByCode: null,
+      proBonusDays: 0,
+      rewardBalanceFcfa: 0,
+      createdAt: new Date().toISOString(),
+    };
+    const sb = getSupabaseClient();
+    if (!sb || !isUuid(userId)) {
+      return {
+        profile: fallbackProfile,
+        referrals: [],
+        ambassador: null,
+        payouts: [],
+        isAdmin: false,
+        schemaMissing: false,
+      };
+    }
+
+    try {
+      const [profRes, refRes, ambRes, payRes, adminRes] = await Promise.all([
+        sb
+          .from('referral_profiles')
+          .select('*')
+          .eq('user_id', userId)
+          .maybeSingle(),
+        sb
+          .from('referrals')
+          .select('*')
+          .eq('referrer_user_id', userId)
+          .order('created_at', { ascending: false }),
+        sb
+          .from('ambassador_profiles')
+          .select('*')
+          .eq('user_id', userId)
+          .maybeSingle(),
+        sb
+          .from('ambassador_payouts')
+          .select('*')
+          .eq('ambassador_user_id', userId)
+          .order('created_at', { ascending: false }),
+        sb.rpc('is_zando_admin'),
+      ]);
+
+      const errCode = profRes.error?.code || ambRes.error?.code || '';
+      const errMsg = (profRes.error?.message || '').toLowerCase();
+      if (errCode === '42P01' || errMsg.includes('does not exist')) {
+        return {
+          profile: fallbackProfile,
+          referrals: [],
+          ambassador: null,
+          payouts: [],
+          isAdmin: false,
+          schemaMissing: true,
+        };
+      }
+
+      let profileRow = profRes.data;
+      if (!profileRow && !profRes.error) {
+        const { data: inserted } = await sb
+          .from('referral_profiles')
+          .upsert(
+            { user_id: userId, referral_code: fallbackCode },
+            { onConflict: 'user_id' }
+          )
+          .select('*')
+          .maybeSingle();
+        profileRow = inserted;
+      }
+
+      const profile: ReferralProfile = profileRow
+        ? {
+            userId: String(profileRow.user_id),
+            referralCode: String(profileRow.referral_code),
+            referredByCode: profileRow.referred_by_code
+              ? String(profileRow.referred_by_code)
+              : null,
+            proBonusDays: Number(profileRow.pro_bonus_days) || 0,
+            rewardBalanceFcfa: Number(profileRow.reward_balance_fcfa) || 0,
+            createdAt: String(profileRow.created_at),
+          }
+        : fallbackProfile;
+
+      const referrals: ReferralRecord[] = (refRes.data ?? []).map((r) => ({
+        id: String(r.id),
+        referrerUserId: String(r.referrer_user_id),
+        referrerCode: String(r.referrer_code),
+        referredUserId: String(r.referred_user_id),
+        referredShopId: r.referred_shop_id ? String(r.referred_shop_id) : null,
+        referredShopName: String(r.referred_shop_name || 'Boutique'),
+        referredCity: String(r.referred_city || 'Niamey'),
+        status:
+          r.status === 'pro_converted' || r.status === 'signed_up'
+            ? r.status
+            : 'shop_active',
+        referrerRewardDays: Number(r.referrer_reward_days) || 0,
+        commissionFcfa: Number(r.commission_fcfa) || 0,
+        createdAt: String(r.created_at),
+        activatedAt: r.activated_at ? String(r.activated_at) : null,
+      }));
+
+      const ambRow = ambRes.data;
+      const ambassador: AmbassadorProfile | null = ambRow
+        ? {
+            userId: String(ambRow.user_id),
+            email: ambRow.email ? String(ambRow.email) : undefined,
+            fullName: String(ambRow.full_name),
+            city: String(ambRow.city || 'Niamey'),
+            phone: String(ambRow.phone || ''),
+            channel: (ambRow.channel as AmbassadorChannel) || 'whatsapp',
+            handle: ambRow.handle ? String(ambRow.handle) : undefined,
+            customCode: String(ambRow.custom_code),
+            status: (ambRow.status as AmbassadorStatus) || 'pending',
+            tier:
+              ambRow.tier === 'createur' || ambRow.tier === 'partenaire'
+                ? ambRow.tier
+                : 'terrain',
+            commissionPerShopFcfa: Number(ambRow.commission_per_shop_fcfa) || 1000,
+            proRevsharePercent: Number(ambRow.pro_revshare_percent) || 20,
+            payoutMethod: (ambRow.payout_method as PayoutMethod) || 'airtel_money',
+            payoutAccount: ambRow.payout_account
+              ? String(ambRow.payout_account)
+              : undefined,
+            notes: ambRow.notes ? String(ambRow.notes) : undefined,
+            createdAt: String(ambRow.created_at),
+            approvedAt: ambRow.approved_at ? String(ambRow.approved_at) : null,
+          }
+        : null;
+
+      const payouts: AmbassadorPayout[] = (payRes.data ?? []).map((p) => ({
+        id: String(p.id),
+        ambassadorUserId: String(p.ambassador_user_id),
+        amountFcfa: Number(p.amount_fcfa) || 0,
+        payoutMethod: (p.payout_method as PayoutMethod) || 'airtel_money',
+        payoutAccount: String(p.payout_account || ''),
+        status:
+          p.status === 'paid' || p.status === 'rejected'
+            ? p.status
+            : 'pending',
+        createdAt: String(p.created_at),
+        paidAt: p.paid_at ? String(p.paid_at) : null,
+      }));
+
+      return {
+        profile,
+        referrals,
+        ambassador,
+        payouts,
+        isAdmin: Boolean(adminRes.data === true),
+        schemaMissing: false,
+      };
+    } catch {
+      return {
+        profile: fallbackProfile,
+        referrals: [],
+        ambassador: null,
+        payouts: [],
+        isAdmin: false,
+        schemaMissing: false,
+      };
+    }
+  },
+
+  async submitAmbassadorApplication(input: {
+    userId: string;
+    email?: string;
+    fullName: string;
+    city: string;
+    phone: string;
+    channel: AmbassadorChannel;
+    handle?: string;
+    customCode: string;
+    payoutMethod: PayoutMethod;
+    payoutAccount: string;
+    notes?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    const sb = getSupabaseClient();
+    if (!sb || !isUuid(input.userId)) {
+      return { ok: false, error: 'Connexion requise pour devenir ambassadeur.' };
+    }
+    const cleanCode = normalizeReferralCode(input.customCode);
+    if (cleanCode.length < 3) {
+      return {
+        ok: false,
+        error: 'Choisissez un code d’au moins 3 lettres/chiffres (ex. NIAMEY10).',
+      };
+    }
+    try {
+      const { error } = await sb.from('ambassador_profiles').upsert(
+        {
+          user_id: input.userId,
+          email: input.email?.trim() || null,
+          full_name: input.fullName.trim().slice(0, 120),
+          city: input.city.trim().slice(0, 80) || 'Niamey',
+          phone: input.phone.trim().slice(0, 32),
+          channel: input.channel,
+          handle: input.handle?.trim().slice(0, 80) || null,
+          custom_code: cleanCode,
+          payout_method: input.payoutMethod,
+          payout_account: input.payoutAccount.trim().slice(0, 120),
+          notes: input.notes?.trim().slice(0, 500) || null,
+          status: 'pending',
+        },
+        { onConflict: 'user_id' }
+      );
+      if (error) {
+        if (error.code === '23505') {
+          return {
+            ok: false,
+            error: 'Ce code ambassadeur est déjà pris. Essayez-en un autre.',
+          };
+        }
+        if (error.code === '42P01') {
+          return {
+            ok: false,
+            error:
+              'Tables Ambassadeurs absentes dans Supabase. Exécutez la mise à jour de supabase/schema.sql.',
+          };
+        }
+        return { ok: false, error: error.message };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Impossible d’envoyer la candidature.' };
+    }
+  },
+
+  async requestAmbassadorPayout(
+    amountFcfa: number,
+    method: PayoutMethod,
+    account: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const sb = getSupabaseClient();
+    if (!sb) return { ok: false, error: 'Supabase non configuré.' };
+    try {
+      const { data, error } = await sb.rpc('request_ambassador_payout', {
+        p_amount: amountFcfa,
+        p_method: method,
+        p_account: account.trim(),
+      });
+      if (error) return { ok: false, error: error.message };
+      const res = (data || {}) as Record<string, unknown>;
+      return {
+        ok: Boolean(res.ok),
+        error: typeof res.error === 'string' ? res.error : undefined,
+      };
+    } catch {
+      return { ok: false, error: 'Erreur réseau lors du retrait.' };
+    }
+  },
+
+  async listAdminAmbassadors(): Promise<{
+    ambassadors: Array<
+      AmbassadorProfile & { referralCount: number; totalFcfa: number }
+    >;
+    payouts: AmbassadorPayout[];
+  }> {
+    const sb = getSupabaseClient();
+    if (!sb) return { ambassadors: [], payouts: [] };
+    try {
+      const [ambRes, refRes, payRes] = await Promise.all([
+        sb
+          .from('ambassador_profiles')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        sb.from('referrals').select('referrer_user_id, commission_fcfa'),
+        sb
+          .from('ambassador_payouts')
+          .select('*')
+          .order('created_at', { ascending: false }),
+      ]);
+
+      const counts = new Map<string, { count: number; fcfa: number }>();
+      for (const r of refRes.data ?? []) {
+        const uid = String(r.referrer_user_id);
+        const cur = counts.get(uid) || { count: 0, fcfa: 0 };
+        cur.count += 1;
+        cur.fcfa += Number(r.commission_fcfa) || 0;
+        counts.set(uid, cur);
+      }
+
+      const ambassadors = (ambRes.data ?? []).map((row) => {
+        const uid = String(row.user_id);
+        const stat = counts.get(uid) || { count: 0, fcfa: 0 };
+        return {
+          userId: uid,
+          email: row.email ? String(row.email) : undefined,
+          fullName: String(row.full_name),
+          city: String(row.city || 'Niamey'),
+          phone: String(row.phone || ''),
+          channel: (row.channel as AmbassadorChannel) || 'whatsapp',
+          handle: row.handle ? String(row.handle) : undefined,
+          customCode: String(row.custom_code),
+          status: (row.status as AmbassadorStatus) || 'pending',
+          tier:
+            row.tier === 'createur' || row.tier === 'partenaire'
+              ? row.tier
+              : 'terrain',
+          commissionPerShopFcfa: Number(row.commission_per_shop_fcfa) || 1000,
+          proRevsharePercent: Number(row.pro_revshare_percent) || 20,
+          payoutMethod: (row.payout_method as PayoutMethod) || 'airtel_money',
+          payoutAccount: row.payout_account
+            ? String(row.payout_account)
+            : undefined,
+          notes: row.notes ? String(row.notes) : undefined,
+          createdAt: String(row.created_at),
+          approvedAt: row.approved_at ? String(row.approved_at) : null,
+          referralCount: stat.count,
+          totalFcfa: stat.fcfa,
+        };
+      });
+
+      const payouts: AmbassadorPayout[] = (payRes.data ?? []).map((p) => ({
+        id: String(p.id),
+        ambassadorUserId: String(p.ambassador_user_id),
+        amountFcfa: Number(p.amount_fcfa) || 0,
+        payoutMethod: (p.payout_method as PayoutMethod) || 'airtel_money',
+        payoutAccount: String(p.payout_account || ''),
+        status:
+          p.status === 'paid' || p.status === 'rejected'
+            ? p.status
+            : 'pending',
+        createdAt: String(p.created_at),
+        paidAt: p.paid_at ? String(p.paid_at) : null,
+      }));
+
+      return { ambassadors, payouts };
+    } catch {
+      return { ambassadors: [], payouts: [] };
+    }
+  },
+
+  async adminReviewAmbassador(input: {
+    userId: string;
+    status: AmbassadorStatus;
+    commissionPerShopFcfa?: number;
+    proRevsharePercent?: number;
+    tier?: 'terrain' | 'createur' | 'partenaire';
+  }): Promise<{ ok: boolean; error?: string }> {
+    const sb = getSupabaseClient();
+    if (!sb) return { ok: false };
+    const { data, error } = await sb.rpc('admin_review_ambassador', {
+      p_user_id: input.userId,
+      p_status: input.status,
+      p_commission: input.commissionPerShopFcfa ?? 1000,
+      p_revshare: input.proRevsharePercent ?? 20,
+      p_tier: input.tier ?? 'terrain',
+    });
+    if (error) return { ok: false, error: error.message };
+    const res = (data || {}) as Record<string, unknown>;
+    return {
+      ok: Boolean(res.ok),
+      error: typeof res.error === 'string' ? res.error : undefined,
+    };
+  },
+
+  async adminMarkPayoutPaid(
+    payoutId: string,
+    status: 'paid' | 'rejected'
+  ): Promise<{ ok: boolean; error?: string }> {
+    const sb = getSupabaseClient();
+    if (!sb) return { ok: false };
+    const { data, error } = await sb.rpc('admin_mark_payout_paid', {
+      p_payout_id: payoutId,
+      p_status: status,
+    });
+    if (error) return { ok: false, error: error.message };
+    const res = (data || {}) as Record<string, unknown>;
+    return {
+      ok: Boolean(res.ok),
+      error: typeof res.error === 'string' ? res.error : undefined,
+    };
   },
 };

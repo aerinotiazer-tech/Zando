@@ -36,6 +36,19 @@ const AdminAmbassadeursPage = lazy(() =>
     default: m.AdminAmbassadeursPage,
   }))
 );
+const MentionsLegalesPage = lazy(() =>
+  import('@/src/pages/MentionsLegalesPage').then((m) => ({
+    default: m.MentionsLegalesPage,
+  }))
+);
+const ConfidentialitePage = lazy(() =>
+  import('@/src/pages/ConfidentialitePage').then((m) => ({
+    default: m.ConfidentialitePage,
+  }))
+);
+const CguPage = lazy(() =>
+  import('@/src/pages/CguPage').then((m) => ({ default: m.CguPage }))
+);
 
 function ScrollAndCaptureReferral() {
   const { pathname, search } = useLocation();
@@ -84,6 +97,9 @@ export default function App() {
           <Route path="/installer" element={<InstallerPage />} />
           <Route path="/connexion" element={<ConnexionPage />} />
           <Route path="/app" element={<BoutiqueApp />} />
+          <Route path="/mentions-legales" element={<MentionsLegalesPage />} />
+          <Route path="/confidentialite" element={<ConfidentialitePage />} />
+          <Route path="/cgu" element={<CguPage />} />
           <Route path="/r/:code" element={<ReferralRedirectPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

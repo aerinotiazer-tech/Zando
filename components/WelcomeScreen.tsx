@@ -305,7 +305,7 @@ export function WelcomeScreen({
                     }}
                     placeholder="nom@gmail.com"
                     autoComplete="email"
-                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:text-[14.5px]"
                   />
                 </div>
               </div>
@@ -348,7 +348,7 @@ export function WelcomeScreen({
                     autoComplete={
                       authTab === 'signin' ? 'current-password' : 'new-password'
                     }
-                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:text-[14.5px]"
                   />
                 </div>
               </div>
@@ -374,7 +374,7 @@ export function WelcomeScreen({
                     }}
                     placeholder="Retapez votre mot de passe"
                     autoComplete="new-password"
-                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-[14.5px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-4 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:text-[14.5px]"
                   />
                 </div>
               </div>
@@ -416,7 +416,7 @@ export function WelcomeScreen({
                     placeholder="Ex : K7M3NP"
                     autoCapitalize="characters"
                     autoComplete="off"
-                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-10 font-mono text-[14px] uppercase text-[#171715] placeholder:font-sans placeholder:normal-case placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/15 bg-white pl-10 pr-10 font-mono text-base uppercase text-[#171715] placeholder:font-sans placeholder:normal-case placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:text-[14px]"
                   />
                   {referralCode && (
                     <button

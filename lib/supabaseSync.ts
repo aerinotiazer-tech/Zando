@@ -1,16 +1,13 @@
 import type {
   AccountType,
   AdminAmbassadorRow,
-  AmbassadorChannel,
   AmbassadorPayout,
   AmbassadorProfile,
   AmbassadorShopRecord,
-  AmbassadorStatus,
   AuthUserProfile,
   ChatMessage,
   OnboardingProfile,
   ParrainageStatut,
-  PayoutMethod,
   ReferralProfile,
   ReferralRecord,
   ShopDataSnapshot,
@@ -96,7 +93,7 @@ export function translateAuthError(message?: string): string {
     return 'E-mail ou mot de passe incorrect.';
   }
   if (lower.includes('user already registered') || lower.includes('already been registered')) {
-    return 'Un compte existe déjà avec cet e-mail. Connectez-vous plutôt.';
+    return 'Si cet e-mail peut être utilisé, vous recevrez un lien de vérification. Sinon, essayez de vous connecter ou « Mot de passe oublié ».';
   }
   if (lower.includes('email not confirmed')) {
     return 'Veuillez confirmer votre e-mail en cliquant sur le lien reçu avant de vous connecter.';
@@ -130,6 +127,26 @@ function firstError(
     if (r?.error?.message) return r.error.message;
   }
   return null;
+}
+
+const PAGE_SIZE = 500;
+const MAX_ROWS_PER_TABLE = 5000;
+
+async function fetchAllPaged(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  makeQuery: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: { message?: string } | null }>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<{ data: any[]; error: { message?: string } | null }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const all: any[] = [];
+  for (let offset = 0; offset < MAX_ROWS_PER_TABLE; offset += PAGE_SIZE) {
+    const { data, error } = await makeQuery(offset, offset + PAGE_SIZE - 1);
+    if (error) return { data: all, error };
+    if (!data || data.length === 0) break;
+    all.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
+  return { data: all, error: null };
 }
 
 export const supabaseSync = {
@@ -213,9 +230,8 @@ export const supabaseSync = {
       Array.isArray(data.user.identities) &&
       data.user.identities.length === 0
     ) {
-      throw new Error(
-        'Un compte existe déjà avec cet e-mail. Connectez-vous ou utilisez « Mot de passe oublié ».'
-      );
+      // Neutral response avoids revealing whether an account already exists
+      return { user: null, needsEmailConfirm: true };
     }
     if (!data.session || !data.user) {
       return { user: null, needsEmailConfirm: true };
@@ -409,7 +425,8 @@ export const supabaseSync = {
         if (code === '42501' || msg.includes('row-level security')) {
           return {
             shop: null,
-            error: `Permission Supabase refusée (${error.message}). Vérifiez vos policies RLS puis reconnectez-vous.`,
+            error:
+              'Permission Supabase refusée (RLS). Exécutez le script supabase/schema.sql puis reconnectez-vous.',
           };
         }
         if (msg.includes('jwt') || msg.includes('token')) {
@@ -420,9 +437,7 @@ export const supabaseSync = {
         }
         return {
           shop: null,
-          error: error.message
-            ? `Erreur serveur Supabase : ${error.message}`
-            : 'Impossible de créer la boutique sur Supabase.',
+          error: 'Impossible de créer la boutique pour le moment. Vérifiez votre connexion.',
         };
       }
 
@@ -472,13 +487,27 @@ export const supabaseSync = {
       paymentsRes,
       notifRes,
     ] = await Promise.all([
-      sb.from('products').select('*').eq('shop_id', shopId),
-      sb.from('customers').select('*').eq('shop_id', shopId),
-      sb.from('sales').select('*').eq('shop_id', shopId).order('date', { ascending: true }),
-      sb.from('purchases').select('*').eq('shop_id', shopId).order('date', { ascending: true }),
-      sb.from('expenses').select('*').eq('shop_id', shopId).order('date', { ascending: true }),
-      sb.from('debts').select('*').eq('shop_id', shopId).order('created_at', { ascending: true }),
-      sb.from('debt_payments').select('*').eq('shop_id', shopId).order('date', { ascending: true }),
+      fetchAllPaged((from, to) =>
+        sb.from('products').select('*').eq('shop_id', shopId).order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllPaged((from, to) =>
+        sb.from('customers').select('*').eq('shop_id', shopId).order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllPaged((from, to) =>
+        sb.from('sales').select('*').eq('shop_id', shopId).order('date', { ascending: true }).order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllPaged((from, to) =>
+        sb.from('purchases').select('*').eq('shop_id', shopId).order('date', { ascending: true }).order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllPaged((from, to) =>
+        sb.from('expenses').select('*').eq('shop_id', shopId).order('date', { ascending: true }).order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllPaged((from, to) =>
+        sb.from('debts').select('*').eq('shop_id', shopId).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to)
+      ),
+      fetchAllPaged((from, to) =>
+        sb.from('debt_payments').select('*').eq('shop_id', shopId).order('date', { ascending: true }).order('id', { ascending: true }).range(from, to)
+      ),
       sb.from('shop_notifications').select('last_action').eq('shop_id', shopId).maybeSingle(),
     ]);
 
@@ -616,8 +645,8 @@ export const supabaseSync = {
             name: p.name.slice(0, 120),
             unit: (p.unit || 'unité').slice(0, 40),
             stock: Math.max(0, Number(p.stock) || 0),
-            buy_price: Math.max(0, Number(p.buyPrice) || 0),
-            sell_price: Math.max(0, Number(p.sellPrice) || 0),
+            buy_price: Math.max(0, Math.round(Number(p.buyPrice) || 0)),
+            sell_price: Math.max(0, Math.round(Number(p.sellPrice) || 0)),
             alert_threshold: Math.max(0, Number(p.alertThreshold) || 0),
             updated_at: p.updatedAt,
           }))
@@ -640,26 +669,33 @@ export const supabaseSync = {
 
       if (store.sales.length > 0) {
         const res = await sb.from('sales').upsert(
-          store.sales.map((s) => ({
-            id: s.id,
-            shop_id: shopId,
-            product_id: s.productId,
-            product_name: s.productName.slice(0, 120),
-            quantity: Math.max(1, Number(s.quantity) || 1),
-            unit_price: Math.max(0, Number(s.unitPrice) || 0),
-            unit_cost: Math.max(0, Number(s.unitCost ?? 0) || 0),
-            total: Math.max(0, Number(s.total) || 0),
-            paid_amount: Math.max(
+          store.sales.map((s) => {
+            const totalInt = Math.max(0, Math.round(Number(s.total) || 0));
+            const paidInt = Math.max(
               0,
-              Number(s.paidAmount ?? (s.paid ? s.total : 0)) || 0
-            ),
-            customer_id: s.customerId,
-            customer_name: s.customerName?.slice(0, 120) || null,
-            paid: s.paid,
-            debt_id: s.debtId ?? null,
-            date: s.date,
-            source: s.source,
-          }))
+              Math.min(
+                totalInt,
+                Math.round(Number(s.paidAmount ?? (s.paid ? totalInt : 0)) || 0)
+              )
+            );
+            return {
+              id: s.id,
+              shop_id: shopId,
+              product_id: s.productId,
+              product_name: s.productName.slice(0, 120),
+              quantity: Math.max(1, Number(s.quantity) || 1),
+              unit_price: Math.max(0, Math.round(Number(s.unitPrice) || 0)),
+              unit_cost: Math.max(0, Math.round(Number(s.unitCost ?? 0) || 0)),
+              total: totalInt,
+              paid_amount: paidInt,
+              customer_id: s.customerId,
+              customer_name: s.customerName?.slice(0, 120) || null,
+              paid: s.paid,
+              debt_id: s.debtId ?? null,
+              date: s.date,
+              source: s.source,
+            };
+          })
         );
         if (res.error) return { ok: false, error: 'Erreur synchro ventes.' };
       }
@@ -672,8 +708,8 @@ export const supabaseSync = {
             product_id: p.productId,
             product_name: p.productName.slice(0, 120),
             quantity: Math.max(1, Number(p.quantity) || 1),
-            unit_price: Math.max(0, Number(p.unitPrice) || 0),
-            total: Math.max(0, Number(p.total) || 0),
+            unit_price: Math.max(0, Math.round(Number(p.unitPrice) || 0)),
+            total: Math.max(0, Math.round(Number(p.total) || 0)),
             date: p.date,
             source: p.source,
           }))
@@ -688,7 +724,7 @@ export const supabaseSync = {
             shop_id: shopId,
             label: e.label.slice(0, 160),
             category: e.category,
-            amount: Math.max(0, Number(e.amount) || 0),
+            amount: Math.max(0, Math.round(Number(e.amount) || 0)),
             date: e.date,
             source: e.source,
           }))
@@ -698,21 +734,25 @@ export const supabaseSync = {
 
       if (store.debts.length > 0) {
         const res = await sb.from('debts').upsert(
-          store.debts.map((d) => ({
-            id: d.id,
-            shop_id: shopId,
-            customer_id: d.customerId,
-            customer_name: d.customerName.slice(0, 120),
-            product_name: d.productName.slice(0, 120),
-            quantity: Math.max(1, Number(d.quantity) || 1),
-            original_amount: Math.max(0, Number(d.originalAmount ?? d.amount) || 0),
-            amount: Math.max(0, Number(d.amount) || 0),
-            paid: d.paid,
-            created_at: d.createdAt,
-            paid_at: d.paidAt ?? null,
-            sale_id: d.saleId ?? null,
-            source: d.source,
-          }))
+          store.debts.map((d) => {
+            const origInt = Math.max(0, Math.round(Number(d.originalAmount ?? d.amount) || 0));
+            const remInt = Math.max(0, Math.min(origInt, Math.round(Number(d.amount) || 0)));
+            return {
+              id: d.id,
+              shop_id: shopId,
+              customer_id: d.customerId,
+              customer_name: d.customerName.slice(0, 120),
+              product_name: d.productName.slice(0, 120),
+              quantity: Math.max(1, Number(d.quantity) || 1),
+              original_amount: origInt,
+              amount: remInt,
+              paid: d.paid,
+              created_at: d.createdAt,
+              paid_at: d.paidAt ?? null,
+              sale_id: d.saleId ?? null,
+              source: d.source,
+            };
+          })
         );
         if (res.error) return { ok: false, error: 'Erreur synchro dettes.' };
       }
@@ -720,14 +760,14 @@ export const supabaseSync = {
       if (store.debtPayments.length > 0) {
         const res = await sb.from('debt_payments').upsert(
           store.debtPayments
-            .filter((dp) => Number(dp.amount) > 0)
+            .filter((dp) => Math.round(Number(dp.amount)) > 0)
             .map((dp) => ({
               id: dp.id,
               shop_id: shopId,
               debt_id: dp.debtId,
               customer_id: dp.customerId,
               customer_name: dp.customerName.slice(0, 120),
-              amount: Number(dp.amount),
+              amount: Math.round(Number(dp.amount)),
               date: dp.date,
             }))
         );
@@ -1363,6 +1403,72 @@ export const supabaseSync = {
       };
     } catch {
       return { ok: false, error: 'Erreur réseau.' };
+    }
+  },
+
+  async deleteMyAccount(): Promise<{
+    ok: boolean;
+    authDeleted?: boolean;
+    message?: string;
+    error?: string;
+  }> {
+    const sb = getSupabaseClient();
+    if (!sb) {
+      return { ok: true, authDeleted: false, message: 'Données locales supprimées.' };
+    }
+
+    const token = await this.getAccessToken();
+    if (token) {
+      try {
+        const res = await fetch('/api/account', {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ confirm: 'SUPPRIMER' }),
+        });
+        if (res.status !== 404 && res.status !== 503) {
+          const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+          if (!res.ok) {
+            return {
+              ok: false,
+              error:
+                typeof data.error === 'string'
+                  ? data.error
+                  : 'Impossible de supprimer votre compte.',
+            };
+          }
+          return {
+            ok: true,
+            authDeleted: Boolean(data.authDeleted),
+            message:
+              typeof data.message === 'string'
+                ? data.message
+                : 'Votre compte et vos données ont été supprimés.',
+          };
+        }
+      } catch {
+        // Fallback to direct RPC below
+      }
+    }
+
+    try {
+      const { error } = await sb.rpc('delete_my_data');
+      if (error) {
+        return {
+          ok: false,
+          error:
+            "La suppression serveur nécessite la mise à jour SQL (delete_my_data). Contactez le support Zando.",
+        };
+      }
+      return {
+        ok: true,
+        authDeleted: false,
+        message: 'Toutes vos données boutique ont été supprimées.',
+      };
+    } catch {
+      return { ok: false, error: 'Erreur réseau. Réessayez plus tard.' };
     }
   },
 };

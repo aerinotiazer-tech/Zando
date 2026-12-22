@@ -152,7 +152,7 @@ export function StockView({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Rechercher..."
               aria-label="Chercher un produit"
-              className="min-h-[42px] w-full rounded-lg border border-[#171715]/12 bg-[#f7f7f4] pl-9 pr-3 text-[13.5px] text-[#171715] placeholder:text-[#8f8d87] focus:border-[#3D7A3E] focus:bg-white focus:outline-none"
+              className="min-h-[44px] w-full rounded-lg border border-[#171715]/12 bg-[#f7f7f4] pl-9 pr-3 text-base text-[#171715] placeholder:text-[#8f8d87] focus:border-[#3D7A3E] focus:bg-white focus:outline-none sm:min-h-[42px] sm:text-[13.5px]"
             />
           </div>
           <button
@@ -192,7 +192,7 @@ export function StockView({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ex : Riz"
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
               <div>
@@ -208,7 +208,7 @@ export function StockView({
                   value={unit}
                   onChange={(e) => setUnit(e.target.value)}
                   placeholder="sac"
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
             </div>
@@ -229,7 +229,7 @@ export function StockView({
                   value={buyPrice}
                   onChange={(e) => setBuyPrice(e.target.value)}
                   placeholder="13000"
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
               <div>
@@ -247,7 +247,7 @@ export function StockView({
                   value={sellPrice}
                   onChange={(e) => setSellPrice(e.target.value)}
                   placeholder="15000"
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm font-bold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base font-bold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
             </div>
@@ -267,7 +267,7 @@ export function StockView({
                   inputMode="numeric"
                   value={stock}
                   onChange={(e) => setStock(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
               <div>
@@ -284,7 +284,7 @@ export function StockView({
                   inputMode="numeric"
                   value={alertThreshold}
                   onChange={(e) => setAlertThreshold(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
             </div>

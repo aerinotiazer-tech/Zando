@@ -577,8 +577,11 @@ export function computeTodayCashIn(
   return Math.round(cash);
 }
 
-function escapeCsvCell(value: string | number | null | undefined): string {
-  const str = String(value ?? '');
+export function escapeCsvCell(value: string | number | null | undefined): string {
+  let str = String(value ?? '');
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[;"\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

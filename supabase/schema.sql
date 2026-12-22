@@ -174,6 +174,8 @@ create table if not exists public.ai_usage_logs (
   intent text,
   created_at timestamptz not null default now()
 );
+create index if not exists idx_ai_usage_user_date on public.ai_usage_logs(user_id, created_at desc);
+create index if not exists idx_ai_usage_shop on public.ai_usage_logs(shop_id);
 
 -- Row Level Security (strict per-shop isolation)
 alter table public.shops enable row level security;
@@ -202,6 +204,8 @@ drop policy if exists "members_select" on public.shop_members;
 create policy "members_select" on public.shop_members for select using (user_id = auth.uid() or public.is_shop_member(shop_id));
 drop policy if exists "members_manage_owner" on public.shop_members;
 create policy "members_manage_owner" on public.shop_members for all using (
+  exists (select 1 from public.shops s where s.id = shop_id and s.owner_id = auth.uid())
+) with check (
   exists (select 1 from public.shops s where s.id = shop_id and s.owner_id = auth.uid())
 );
 
@@ -247,6 +251,8 @@ drop policy if exists "onboarding_self_insert" on public.user_onboarding;
 create policy "onboarding_self_insert" on public.user_onboarding for insert with check (user_id = auth.uid());
 drop policy if exists "onboarding_self_update" on public.user_onboarding;
 create policy "onboarding_self_update" on public.user_onboarding for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "onboarding_self_delete" on public.user_onboarding;
+create policy "onboarding_self_delete" on public.user_onboarding for delete using (user_id = auth.uid());
 
 -- Optional profile columns on shops (safe to run on existing databases)
 alter table public.shops add column if not exists business_type text;
@@ -443,8 +449,32 @@ create policy "ambassador_update_own" on public.ambassador_profiles
   for update using (user_id = auth.uid() or public.is_zando_admin())
   with check (
     public.is_zando_admin()
-    or (user_id = auth.uid() and status in ('pending', 'active', 'paused'))
+    or user_id = auth.uid()
   );
+
+create or replace function public.protect_ambassador_admin_fields()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_zando_admin() then
+    new.status := old.status;
+    new.tier := old.tier;
+    new.commission_per_shop_fcfa := old.commission_per_shop_fcfa;
+    new.pro_revshare_percent := old.pro_revshare_percent;
+    new.approved_at := old.approved_at;
+    new.user_id := old.user_id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_ambassador_admin_fields on public.ambassador_profiles;
+create trigger trg_protect_ambassador_admin_fields
+  before update on public.ambassador_profiles
+  for each row execute function public.protect_ambassador_admin_fields();
 
 create table if not exists public.ambassador_payouts (
   id uuid primary key default gen_random_uuid(),
@@ -1088,5 +1118,117 @@ $$;
 
 grant execute on function public.admin_set_account_type_by_email(text, text) to authenticated;
 
+-- 15. Security & Data Integrity Hardening (integer FCFA, anti-overpayment, account deletion)
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'chk_products_fcfa_int') then
+    alter table public.products
+      add constraint chk_products_fcfa_int
+      check (buy_price = trunc(buy_price) and sell_price = trunc(sell_price)) not valid;
+  end if;
 
+  if not exists (select 1 from pg_constraint where conname = 'chk_sales_fcfa_int') then
+    alter table public.sales
+      add constraint chk_sales_fcfa_int
+      check (
+        unit_price = trunc(unit_price)
+        and unit_cost = trunc(unit_cost)
+        and total = trunc(total)
+        and paid_amount = trunc(paid_amount)
+        and paid_amount <= total
+      ) not valid;
+  end if;
 
+  if not exists (select 1 from pg_constraint where conname = 'chk_purchases_fcfa_int') then
+    alter table public.purchases
+      add constraint chk_purchases_fcfa_int
+      check (unit_price = trunc(unit_price) and total = trunc(total)) not valid;
+  end if;
+
+  if not exists (select 1 from pg_constraint where conname = 'chk_expenses_fcfa_int') then
+    alter table public.expenses
+      add constraint chk_expenses_fcfa_int
+      check (amount = trunc(amount)) not valid;
+  end if;
+
+  if not exists (select 1 from pg_constraint where conname = 'chk_debts_fcfa_bounds') then
+    alter table public.debts
+      add constraint chk_debts_fcfa_bounds
+      check (
+        original_amount = trunc(original_amount)
+        and amount = trunc(amount)
+        and amount <= original_amount
+      ) not valid;
+  end if;
+
+  if not exists (select 1 from pg_constraint where conname = 'chk_debt_payments_fcfa_int') then
+    alter table public.debt_payments
+      add constraint chk_debt_payments_fcfa_int
+      check (amount = trunc(amount)) not valid;
+  end if;
+end $$;
+
+create or replace function public.prevent_debt_overpayment()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_original numeric;
+  v_paid_already numeric;
+begin
+  select original_amount into v_original
+  from public.debts
+  where id = new.debt_id and shop_id = new.shop_id;
+
+  if not found then
+    return new;
+  end if;
+
+  select coalesce(sum(amount), 0) into v_paid_already
+  from public.debt_payments
+  where debt_id = new.debt_id and shop_id = new.shop_id and id <> new.id;
+
+  if (v_paid_already + new.amount) > v_original then
+    raise exception 'Paiement refusé : le montant dépasse la dette restante.';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_prevent_debt_overpayment on public.debt_payments;
+create trigger trg_prevent_debt_overpayment
+  before insert or update on public.debt_payments
+  for each row execute function public.prevent_debt_overpayment();
+
+-- Self-service data deletion RPC (called strictly by the authenticated owner)
+create or replace function public.delete_my_data()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'Authentification requise.';
+  end if;
+
+  delete from public.parrainages where parrain_id = v_uid or filleul_id = v_uid;
+  delete from public.ambassador_payouts where ambassador_user_id = v_uid;
+  delete from public.ambassador_profiles where user_id = v_uid;
+  delete from public.referral_profiles where user_id = v_uid;
+  delete from public.user_onboarding where user_id = v_uid;
+  delete from public.ai_usage_logs where user_id = v_uid;
+  delete from public.shop_members where user_id = v_uid;
+  delete from public.shops where owner_id = v_uid;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.delete_my_data() from public;
+grant execute on function public.delete_my_data() to authenticated;

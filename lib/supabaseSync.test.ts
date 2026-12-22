@@ -26,7 +26,7 @@ test('translateAuthError translates common Supabase Auth errors cleanly in Frenc
   );
   assert.equal(
     translateAuthError('User already registered'),
-    'Un compte existe déjà avec cet e-mail. Connectez-vous plutôt.'
+    'Si cet e-mail peut être utilisé, vous recevrez un lien de vérification. Sinon, essayez de vous connecter ou « Mot de passe oublié ».'
   );
   assert.equal(
     translateAuthError('SUPABASE_NOT_CONFIGURED'),

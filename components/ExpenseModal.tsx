@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import type { ExpenseCategory } from '@/types/shop';
@@ -32,6 +32,7 @@ export function ExpenseModal({
   const [category, setCategory] = useState<ExpenseCategory>('transport');
   const [amount, setAmount] = useState('');
   const [error, setError] = useState('');
+  const submittingRef = useRef(false);
 
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -43,6 +44,10 @@ export function ExpenseModal({
       setError('');
     }
   }
+
+  useEffect(() => {
+    if (open) submittingRef.current = false;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +63,7 @@ export function ExpenseModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const numeric = Math.round(Number(amount.replace(/\s+/g, '')) || 0);
     if (!label.trim()) {
       setError('Décrivez brièvement la dépense.');
@@ -67,6 +73,7 @@ export function ExpenseModal({
       setError('Indiquez un montant valide en FCFA.');
       return;
     }
+    submittingRef.current = true;
     onSaveExpense({
       label: label.trim(),
       category,
@@ -159,7 +166,7 @@ export function ExpenseModal({
                   }}
                   placeholder="Ex : Électricité Nigelec, Taxi..."
                   autoFocus
-                  className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                 />
               </div>
 
@@ -181,7 +188,7 @@ export function ExpenseModal({
                     if (error) setError('');
                   }}
                   placeholder="2500"
-                  className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                 />
               </div>
 
@@ -195,13 +202,13 @@ export function ExpenseModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[40px] rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                  className="min-h-[44px] rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[40px]"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] flex-1 rounded-lg bg-[#3D7A3E] text-[13px] font-semibold text-white transition hover:bg-[#2f6030]"
+                  className="min-h-[44px] flex-1 rounded-lg bg-[#3D7A3E] text-[13px] font-semibold text-white transition hover:bg-[#2f6030] sm:min-h-[40px]"
                 >
                   Enregistrer la dépense
                 </button>

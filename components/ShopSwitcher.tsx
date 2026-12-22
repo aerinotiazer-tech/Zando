@@ -208,7 +208,7 @@ export function ShopSwitcher({
                       }}
                       placeholder="Ex : Boutique Wadata"
                       autoFocus
-                      className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white pl-9 pr-3.5 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white pl-9 pr-3.5 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                     />
                   </div>
                 </div>
@@ -228,7 +228,7 @@ export function ShopSwitcher({
                         type="text"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white pl-9 pr-3 text-[14px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none"
+                        className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white pl-9 pr-3 text-base text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                       />
                     </div>
                   </div>
@@ -248,7 +248,7 @@ export function ShopSwitcher({
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="+227..."
-                        className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white pl-9 pr-3 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                        className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white pl-9 pr-3 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                       />
                     </div>
                   </div>

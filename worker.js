@@ -3,8 +3,14 @@ import {
   onRequestOptions as onReferralOptions,
   onRequestPost as onReferralPost,
 } from './functions/api/referral.js';
+import {
+  onRequestDelete as onAccountDelete,
+  onRequestOptions as onAccountOptions,
+  onRequestPost as onAccountPost,
+} from './functions/api/account.js';
 
 const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'SAMEORIGIN',
@@ -25,11 +31,26 @@ const SECURITY_HEADERS = {
   ].join('; '),
 };
 
-function withSecurityHeaders(response) {
+function withSecurityHeaders(response, pathname = '') {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(key)) {
       headers.set(key, value);
+    }
+  }
+  if (!headers.has('Cache-Control') && pathname) {
+    if (pathname.startsWith('/assets/')) {
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    } else if (
+      pathname === '/' ||
+      pathname === '/index.html' ||
+      pathname === '/sw.js' ||
+      pathname.startsWith('/workbox-') ||
+      pathname === '/manifest.webmanifest'
+    ) {
+      headers.set('Cache-Control', 'no-cache');
+    } else if (/\.(png|jpg|jpeg|webp|svg|ico|woff2)$/i.test(pathname)) {
+      headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
     }
   }
   return new Response(response.body, {
@@ -39,9 +60,32 @@ function withSecurityHeaders(response) {
   });
 }
 
+function methodNotAllowed() {
+  return withSecurityHeaders(
+    new Response(JSON.stringify({ error: 'Méthode non autorisée.' }), {
+      status: 405,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    })
+  );
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    // Force HTTPS in production (skip localhost/127.0.0.1 dev requests)
+    if (
+      url.protocol === 'http:' &&
+      url.hostname !== 'localhost' &&
+      url.hostname !== '127.0.0.1'
+    ) {
+      const httpsUrl = new URL(request.url);
+      httpsUrl.protocol = 'https:';
+      return withSecurityHeaders(Response.redirect(httpsUrl.toString(), 301));
+    }
 
     if (url.pathname.startsWith('/api/')) {
       if (url.pathname === '/api/gemini') {
@@ -51,15 +95,7 @@ export default {
         if (request.method === 'POST') {
           return withSecurityHeaders(await onRequestPost({ request, env, ctx }));
         }
-        return withSecurityHeaders(
-          new Response(JSON.stringify({ error: 'Méthode non autorisée.' }), {
-            status: 405,
-            headers: {
-              'Content-Type': 'application/json; charset=utf-8',
-              'Cache-Control': 'no-store',
-            },
-          })
-        );
+        return methodNotAllowed();
       }
 
       if (url.pathname === '/api/referral') {
@@ -69,15 +105,20 @@ export default {
         if (request.method === 'POST') {
           return withSecurityHeaders(await onReferralPost({ request, env, ctx }));
         }
-        return withSecurityHeaders(
-          new Response(JSON.stringify({ error: 'Méthode non autorisée.' }), {
-            status: 405,
-            headers: {
-              'Content-Type': 'application/json; charset=utf-8',
-              'Cache-Control': 'no-store',
-            },
-          })
-        );
+        return methodNotAllowed();
+      }
+
+      if (url.pathname === '/api/account') {
+        if (request.method === 'OPTIONS') {
+          return withSecurityHeaders(await onAccountOptions({ request, env, ctx }));
+        }
+        if (request.method === 'POST') {
+          return withSecurityHeaders(await onAccountPost({ request, env, ctx }));
+        }
+        if (request.method === 'DELETE') {
+          return withSecurityHeaders(await onAccountDelete({ request, env, ctx }));
+        }
+        return methodNotAllowed();
       }
 
       return withSecurityHeaders(
@@ -92,6 +133,6 @@ export default {
     }
 
     const assetResponse = await env.ASSETS.fetch(request);
-    return withSecurityHeaders(assetResponse);
+    return withSecurityHeaders(assetResponse, url.pathname);
   },
 };

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import type { MultiSaleInput, Product } from '@/types/shop';
 import { formatFCFA, formatUnitPlural } from '@/lib/shopLogic';
 
@@ -43,6 +43,7 @@ export function QuickSaleModal({
   const [customerName, setCustomerName] = useState('');
   const [paidNow, setPaidNow] = useState('');
   const [error, setError] = useState('');
+  const submittingRef = useRef(false);
 
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -60,6 +61,10 @@ export function QuickSaleModal({
       setError('');
     }
   }
+
+  useEffect(() => {
+    if (open) submittingRef.current = false;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,8 +115,24 @@ export function QuickSaleModal({
     (sum, item) => sum + Math.round(item.quantity * item.unitPrice),
     0
   );
-  const numericPaidNow = Math.max(0, Math.min(total, Number(paidNow) || 0));
+  const numericPaidNow = Math.max(0, Math.min(total, Math.round(Number(paidNow) || 0)));
   const remaining = Math.max(0, total - numericPaidNow);
+
+  // Aggregate requested quantities per product to warn clearly when stock is exceeded
+  const stockWarnings: string[] = [];
+  const requestedByProduct = new Map<string, number>();
+  for (const item of effectiveItems) {
+    const key = item.productName.trim().toLowerCase();
+    requestedByProduct.set(key, (requestedByProduct.get(key) ?? 0) + item.quantity);
+  }
+  for (const p of products) {
+    const reqQty = requestedByProduct.get(p.name.trim().toLowerCase()) ?? 0;
+    if (reqQty > p.stock) {
+      stockWarnings.push(
+        `${p.name} : demandé ${reqQty}, stock actuel ${p.stock} ${formatUnitPlural(p.unit, p.stock)}.`
+      );
+    }
+  }
 
   const handleSelectProduct = (id: string) => {
     setSelectedProductId(id);
@@ -185,6 +206,7 @@ export function QuickSaleModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     if (effectiveItems.length === 0 || total <= 0) {
       setError('Ajoutez au moins un produit avec un prix valide en FCFA.');
       return;
@@ -198,6 +220,7 @@ export function QuickSaleModal({
       return;
     }
 
+    submittingRef.current = true;
     onSaveMultiSale({
       items: effectiveItems,
       mode,
@@ -338,7 +361,7 @@ export function QuickSaleModal({
                     id="qs-product"
                     value={selectedProductId}
                     onChange={(e) => handleSelectProduct(e.target.value)}
-                    className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] font-medium text-[#171715] focus:border-[#3D7A3E] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base font-medium text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                   >
                     {cart.length > 0 && (
                       <option value="">Choisir un autre produit...</option>
@@ -357,7 +380,7 @@ export function QuickSaleModal({
                       placeholder="Nom du produit"
                       value={customProduct}
                       onChange={(e) => setCustomProduct(e.target.value)}
-                      className="mt-2 min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                      className="mt-2 min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                     />
                   )}
                 </div>
@@ -405,7 +428,7 @@ export function QuickSaleModal({
                       value={unitPrice}
                       onChange={(e) => setUnitPrice(e.target.value)}
                       placeholder="0"
-                      className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[42px] sm:text-[14px]"
                     />
                   </div>
                 </div>
@@ -474,7 +497,7 @@ export function QuickSaleModal({
                         if (error) setError('');
                       }}
                       placeholder="Ex : Moussa"
-                      className="min-h-[40px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[40px] sm:text-[14px]"
                     />
                     <datalist id="qs-customer-list">
                       {customerNames.map((n) => (
@@ -503,7 +526,7 @@ export function QuickSaleModal({
                           if (error) setError('');
                         }}
                         placeholder={String(Math.round(total / 2))}
-                        className="min-h-[40px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[14px] font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                        className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[40px] sm:text-[14px]"
                       />
                       {numericPaidNow > 0 && (
                         <p className="mt-1.5 text-[12px] font-semibold text-[#9a5b13] tabular-nums">
@@ -512,6 +535,21 @@ export function QuickSaleModal({
                       )}
                     </div>
                   )}
+                </div>
+              )}
+
+              {stockWarnings.length > 0 && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2.5 rounded-xl border border-[#f59e0b]/40 bg-[#fffbeb] px-3.5 py-2.5 text-[12.5px] text-[#92400e]"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#d97706]" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold">Stock insuffisant</p>
+                    {stockWarnings.map((w) => (
+                      <p key={w}>{w}</p>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -537,13 +575,13 @@ export function QuickSaleModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[42px] rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                  className="min-h-[44px] rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[42px] flex-1 rounded-lg bg-[#3D7A3E] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                  className="min-h-[44px] flex-1 rounded-lg bg-[#3D7A3E] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#2f6030]"
                 >
                   Enregistrer la vente
                   {effectiveItems.length > 1

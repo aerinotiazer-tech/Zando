@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, X } from 'lucide-react';
 import { formatFCFA } from '@/lib/shopLogic';
@@ -25,6 +25,7 @@ export function PaymentModal({
   const [partialMode, setPartialMode] = useState(false);
   const [amountInput, setAmountInput] = useState('');
   const [error, setError] = useState('');
+  const submittingRef = useRef(false);
 
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -35,6 +36,10 @@ export function PaymentModal({
       setError('');
     }
   }
+
+  useEffect(() => {
+    if (open) submittingRef.current = false;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -50,6 +55,7 @@ export function PaymentModal({
 
   const handlePartialSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const numeric = Math.round(Number(amountInput.replace(/\s+/g, '')) || 0);
     if (numeric <= 0) {
       setError('Indiquez un montant supérieur à 0 FCFA.');
@@ -59,6 +65,7 @@ export function PaymentModal({
       setError(`Le montant ne peut pas dépasser ${formatFCFA(dueAmount, 'FCFA')}.`);
       return;
     }
+    submittingRef.current = true;
     onConfirmPayment(numeric);
     onClose();
   };
@@ -127,10 +134,12 @@ export function PaymentModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onConfirmPayment(dueAmount);
+                      if (submittingRef.current) return;
+                      submittingRef.current = true;
+                      onConfirmPayment(Math.round(dueAmount));
                       onClose();
                     }}
-                    className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#3D7A3E] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#3D7A3E] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#2f6030]"
                   >
                     <Check className="h-4 w-4" />
                     <span>Tout payé ({formatFCFA(dueAmount, 'F')})</span>
@@ -138,7 +147,7 @@ export function PaymentModal({
                   <button
                     type="button"
                     onClick={() => setPartialMode(true)}
-                    className="flex min-h-[40px] w-full items-center justify-center rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                    className="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
                   >
                     Paiement partiel
                   </button>
@@ -179,7 +188,7 @@ export function PaymentModal({
                         if (error) setError('');
                       }}
                       placeholder={String(halfDue)}
-                      className="min-h-[42px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-[15px] font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3.5 text-base font-bold text-[#171715] tabular-nums placeholder:font-normal placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:text-[15px]"
                     />
                     {parsedPartial > 0 && parsedPartial <= dueAmount && (
                       <p className="mt-1.5 text-[12px] font-semibold text-[#3D7A3E] tabular-nums">
@@ -198,13 +207,13 @@ export function PaymentModal({
                     <button
                       type="button"
                       onClick={() => setPartialMode(false)}
-                      className="min-h-[40px] rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                      className="min-h-[44px] rounded-lg border border-[#171715]/12 bg-white px-4 text-[13px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[40px]"
                     >
                       Retour
                     </button>
                     <button
                       type="submit"
-                      className="min-h-[40px] flex-1 rounded-lg bg-[#3D7A3E] text-[13px] font-semibold text-white transition hover:bg-[#2f6030]"
+                      className="min-h-[44px] flex-1 rounded-lg bg-[#3D7A3E] text-[13px] font-semibold text-white transition hover:bg-[#2f6030] sm:min-h-[40px]"
                     >
                       Valider le paiement
                     </button>

@@ -16,6 +16,7 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
     loader: () => Promise<{
       onRequestOptions: (ctx: { request: Request; env: Record<string, string> }) => Promise<Response>;
       onRequestPost: (ctx: { request: Request; env: Record<string, string> }) => Promise<Response>;
+      onRequestDelete?: (ctx: { request: Request; env: Record<string, string> }) => Promise<Response>;
     }>
   ) => async (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -71,6 +72,10 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
           env.VITE_SUPABASE_ANON_KEY ||
           process.env.SUPABASE_ANON_KEY ||
           '',
+        SUPABASE_SERVICE_ROLE_KEY:
+          env.SUPABASE_SERVICE_ROLE_KEY ||
+          process.env.SUPABASE_SERVICE_ROLE_KEY ||
+          '',
         APP_ORIGIN: env.APP_ORIGIN || process.env.APP_ORIGIN || '',
       };
 
@@ -89,7 +94,7 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
         return;
       }
 
-      if (method !== 'POST') {
+      if (method !== 'POST' && !(method === 'DELETE' && mod.onRequestDelete)) {
         res.statusCode = 405;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(JSON.stringify({ error: 'Méthode non autorisée.' }));
@@ -97,15 +102,15 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
       }
 
       const webReq = new Request(`http://localhost:3000${routePath}`, {
-        method: 'POST',
+        method,
         headers,
-        body: rawBody,
+        body: rawBody.length > 0 ? rawBody : undefined,
       });
 
-      const out: Response = await mod.onRequestPost({
-        request: webReq,
-        env: workerEnv,
-      });
+      const out: Response =
+        method === 'DELETE' && mod.onRequestDelete
+          ? await mod.onRequestDelete({ request: webReq, env: workerEnv })
+          : await mod.onRequestPost({ request: webReq, env: workerEnv });
 
       res.statusCode = out.status;
       out.headers.forEach((v: string, k: string) => res.setHeader(k, v));
@@ -133,6 +138,10 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
       server.middlewares.use(
         '/api/referral',
         handleApiRoute('/api/referral', () => import('./functions/api/referral.js'))
+      );
+      server.middlewares.use(
+        '/api/account',
+        handleApiRoute('/api/account', () => import('./functions/api/account.js'))
       );
     },
   };

@@ -13,6 +13,7 @@ import {
   Gift,
   Globe,
   HardDrive,
+  Loader2,
   LogOut,
   RefreshCw,
   RotateCcw,
@@ -20,6 +21,7 @@ import {
   Shield,
   Smartphone,
   Store,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -61,6 +63,7 @@ interface SettingsModalProps {
   onExportCsv: () => void;
   onResetAll: () => void;
   onSignOut?: () => void;
+  onDeleteAccount?: () => Promise<{ ok: boolean; message?: string; error?: string }>;
   onReferralNotificationsSeen?: () => void;
 }
 
@@ -113,6 +116,7 @@ export function SettingsModal({
   onExportCsv,
   onResetAll,
   onSignOut,
+  onDeleteAccount,
   onReferralNotificationsSeen,
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
@@ -121,6 +125,10 @@ export function SettingsModal({
   const [phoneInput, setPhoneInput] = useState(settings.phone || '');
   const [savedToast, setSavedToast] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState('');
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const pwa = usePWAInstall();
 
@@ -365,7 +373,7 @@ export function SettingsModal({
                               type="text"
                               value={nameInput}
                               onChange={(e) => setNameInput(e.target.value)}
-                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[14px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
+                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-base text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
                             />
                           </div>
 
@@ -386,7 +394,7 @@ export function SettingsModal({
                               type="text"
                               value={cityInput}
                               onChange={(e) => setCityInput(e.target.value)}
-                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[14px] text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
+                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-base text-[#171715] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
                             />
                           </div>
 
@@ -408,7 +416,7 @@ export function SettingsModal({
                               value={phoneInput}
                               onChange={(e) => setPhoneInput(e.target.value)}
                               placeholder="+227 90 00 00 00"
-                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-[14px] text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
+                              className="min-h-[44px] w-full rounded-lg border border-[#171715]/14 bg-white px-3 text-base text-[#171715] placeholder:text-[#a2a09a] focus:border-[#3D7A3E] focus:outline-none sm:min-h-[38px] sm:max-w-[260px] sm:text-[13.5px]"
                             />
                           </div>
 
@@ -830,7 +838,7 @@ export function SettingsModal({
                           </div>
                         )}
 
-                        <div className="rounded-xl border border-[#b42318]/20 bg-[#fdf7f6] p-4">
+                        <div className="space-y-3 rounded-xl border border-[#b42318]/20 bg-[#fdf7f6] p-4">
                           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                             <div>
                               <h3 className="text-[13.5px] font-bold text-[#912018]">
@@ -838,18 +846,68 @@ export function SettingsModal({
                               </h3>
                               <p className="mt-0.5 text-[12px] text-[#7a271a]/80">
                                 Efface le cache local de cette boutique sur cet
-                                appareil. Action irréversible.
+                                appareil.
                               </p>
                             </div>
                             <button
                               type="button"
                               onClick={() => setShowResetConfirm(true)}
-                              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#b42318]/25 bg-white px-3.5 text-[12.5px] font-semibold text-[#b42318] transition hover:bg-[#fee4e2] sm:min-h-[34px]"
+                              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#b42318]/25 bg-white px-3.5 text-[12.5px] font-semibold text-[#b42318] transition hover:bg-[#fee4e2] sm:min-h-[36px]"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
-                              <span>Tout effacer</span>
+                              <span>Vider le cache</span>
                             </button>
                           </div>
+
+                          {onDeleteAccount && (
+                            <div className="flex flex-col justify-between gap-3 border-t border-[#b42318]/15 pt-3 sm:flex-row sm:items-center">
+                              <div>
+                                <h3 className="text-[13.5px] font-bold text-[#912018]">
+                                  Supprimer mon compte et mes données
+                                </h3>
+                                <p className="mt-0.5 text-[12px] text-[#7a271a]/80">
+                                  Suppression définitive de vos boutiques, ventes,
+                                  dettes et profils sur le serveur.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeleteConfirmText('');
+                                  setDeleteAccountError('');
+                                  setShowDeleteAccountModal(true);
+                                }}
+                                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#b42318] px-3.5 text-[12.5px] font-semibold text-white transition hover:bg-[#912018] sm:min-h-[36px]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Supprimer mon compte</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#171715]/[0.07] pt-4 text-[12.5px] text-[#6b6963]">
+                          <Link
+                            to="/mentions-legales"
+                            onClick={onClose}
+                            className="hover:text-[#171715] hover:underline"
+                          >
+                            Mentions légales
+                          </Link>
+                          <Link
+                            to="/confidentialite"
+                            onClick={onClose}
+                            className="hover:text-[#171715] hover:underline"
+                          >
+                            Confidentialité
+                          </Link>
+                          <Link
+                            to="/cgu"
+                            onClick={onClose}
+                            className="hover:text-[#171715] hover:underline"
+                          >
+                            Conditions d&apos;utilisation
+                          </Link>
                         </div>
                       </div>
                     )}
@@ -926,6 +984,87 @@ export function SettingsModal({
           onClose();
         }}
       />
+
+      {showDeleteAccountModal && onDeleteAccount && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-title"
+          onClick={() => {
+            if (!deletingAccount) setShowDeleteAccountModal(false);
+          }}
+        >
+          <div
+            className="w-full max-w-[420px] rounded-2xl border border-[#b42318]/20 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              id="delete-account-title"
+              className="text-[17px] font-bold text-[#912018]"
+            >
+              Supprimer mon compte et mes données
+            </h3>
+            <p className="mt-2 text-[13.5px] leading-relaxed text-[#5f5e59]">
+              Cette action est <strong>irréversible</strong>. Toutes vos boutiques,
+              ventes, dettes, produits et parrainages seront supprimés. Exportez
+              d&apos;abord vos données si besoin.
+            </p>
+            <label
+              htmlFor="delete-account-confirm-input"
+              className="mt-4 block text-[13px] font-semibold text-[#171715]"
+            >
+              Tapez <strong>SUPPRIMER</strong> pour confirmer :
+            </label>
+            <input
+              id="delete-account-confirm-input"
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="SUPPRIMER"
+              autoComplete="off"
+              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#b42318]/30 bg-white px-3 text-base text-[#171715] focus:border-[#b42318] focus:outline-none"
+            />
+            {deleteAccountError && (
+              <p className="mt-2 rounded-lg bg-[#fef3f2] px-3 py-2 text-[13px] text-[#b42318]">
+                {deleteAccountError}
+              </p>
+            )}
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => setShowDeleteAccountModal(false)}
+                className="min-h-[44px] rounded-lg border border-[#171715]/15 bg-white px-4 text-[13.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[40px]"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={deletingAccount || deleteConfirmText.trim() !== 'SUPPRIMER'}
+                onClick={async () => {
+                  setDeletingAccount(true);
+                  setDeleteAccountError('');
+                  const res = await onDeleteAccount();
+                  setDeletingAccount(false);
+                  if (res.ok) {
+                    setShowDeleteAccountModal(false);
+                    onClose();
+                  } else {
+                    setDeleteAccountError(
+                      res.error || 'Suppression impossible pour le moment.'
+                    );
+                  }
+                }}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#b42318] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#912018] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[40px]"
+              >
+                {deletingAccount && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Confirmer la suppression</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

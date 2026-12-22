@@ -285,6 +285,10 @@ export const dataLayer = {
     const store = readStore();
     const product: Product = {
       ...input,
+      stock: Math.max(0, Number(input.stock) || 0),
+      buyPrice: Math.max(0, Math.round(Number(input.buyPrice) || 0)),
+      sellPrice: Math.max(0, Math.round(Number(input.sellPrice) || 0)),
+      alertThreshold: Math.max(0, Number(input.alertThreshold) || 0),
       id: createId('prd'),
       updatedAt: new Date().toISOString(),
     };
@@ -300,6 +304,22 @@ export const dataLayer = {
     store.products[idx] = {
       ...store.products[idx],
       ...patch,
+      stock:
+        patch.stock !== undefined
+          ? Math.max(0, Number(patch.stock) || 0)
+          : store.products[idx].stock,
+      buyPrice:
+        patch.buyPrice !== undefined
+          ? Math.max(0, Math.round(Number(patch.buyPrice) || 0))
+          : store.products[idx].buyPrice,
+      sellPrice:
+        patch.sellPrice !== undefined
+          ? Math.max(0, Math.round(Number(patch.sellPrice) || 0))
+          : store.products[idx].sellPrice,
+      alertThreshold:
+        patch.alertThreshold !== undefined
+          ? Math.max(0, Number(patch.alertThreshold) || 0)
+          : store.products[idx].alertThreshold,
       updatedAt: new Date().toISOString(),
     };
     writeStore(store);
@@ -384,10 +404,15 @@ export const dataLayer = {
       }
     }
 
+    const unitPriceInt = Math.max(0, Math.round(Number(input.unitPrice) || 0));
+    const totalInt = Math.max(0, Math.round(Number(input.total) || 0));
+    const unitCostInt = Math.max(0, Math.round(Number(unitCost) || 0));
+    const qtyVal = Math.max(0.01, Number(input.quantity) || 1);
+
     const paidAmount = input.paid
-      ? input.total
-      : Math.max(0, Math.min(input.total, Math.round(input.paidAmount ?? 0)));
-    const remainingDebt = Math.max(0, input.total - paidAmount);
+      ? totalInt
+      : Math.max(0, Math.min(totalInt, Math.round(Number(input.paidAmount ?? 0) || 0)));
+    const remainingDebt = Math.max(0, totalInt - paidAmount);
     const isActuallyPaid = remainingDebt === 0;
 
     const saleId = createId('sal');
@@ -411,8 +436,8 @@ export const dataLayer = {
         customerId,
         customerName: debtCustomerName,
         productName: resolvedName,
-        quantity: input.quantity,
-        originalAmount: input.total,
+        quantity: qtyVal,
+        originalAmount: totalInt,
         amount: remainingDebt,
         paid: false,
         createdAt: nowIso,
@@ -438,10 +463,10 @@ export const dataLayer = {
       id: saleId,
       productId: matchedProduct?.id ?? null,
       productName: resolvedName,
-      quantity: input.quantity,
-      unitPrice: input.unitPrice,
-      unitCost,
-      total: input.total,
+      quantity: qtyVal,
+      unitPrice: unitPriceInt,
+      unitCost: unitCostInt,
+      total: totalInt,
       paidAmount,
       customerId,
       customerName: resolvedCustomerName,
@@ -581,10 +606,13 @@ export const dataLayer = {
     const matchedProduct = findMatchingProduct(store.products, input.productName);
     const resolvedName = matchedProduct ? matchedProduct.name : input.productName.trim();
 
+    const unitPriceInt = Math.max(0, Math.round(Number(input.unitPrice) || 0));
+    const totalInt = Math.max(0, Math.round(Number(input.total) || 0));
+
     if (matchedProduct) {
       matchedProduct.stock += input.quantity;
-      if (input.unitPrice > 0) {
-        matchedProduct.buyPrice = input.unitPrice;
+      if (unitPriceInt > 0) {
+        matchedProduct.buyPrice = unitPriceInt;
       }
       matchedProduct.updatedAt = nowIso;
     } else if (resolvedName) {
@@ -593,8 +621,8 @@ export const dataLayer = {
         name: resolvedName,
         unit: 'unité',
         stock: input.quantity,
-        buyPrice: input.unitPrice || (input.quantity > 0 ? Math.round(input.total / input.quantity) : 0),
-        sellPrice: input.unitPrice ? Math.round(input.unitPrice * 1.2) : 0,
+        buyPrice: unitPriceInt || (input.quantity > 0 ? Math.round(totalInt / input.quantity) : 0),
+        sellPrice: unitPriceInt ? Math.round(unitPriceInt * 1.2) : 0,
         alertThreshold: 3,
         updatedAt: nowIso,
       };
@@ -606,8 +634,8 @@ export const dataLayer = {
       productId: matchedProduct?.id ?? null,
       productName: resolvedName,
       quantity: input.quantity,
-      unitPrice: input.unitPrice,
-      total: input.total,
+      unitPrice: unitPriceInt,
+      total: totalInt,
       date: nowIso,
       source: input.source ?? 'manual',
     };
@@ -697,14 +725,15 @@ export const dataLayer = {
       customer.phone = input.phone.trim();
     }
 
+    const amountInt = Math.max(0, Math.round(Number(input.amount) || 0));
     const debt: Debt = {
       id: createId('dbt'),
       customerId: customer.id,
       customerName: customer.name,
       productName: input.productName.trim() || 'Crédit boutique',
       quantity: input.quantity > 0 ? input.quantity : 1,
-      originalAmount: input.amount,
-      amount: input.amount,
+      originalAmount: amountInt,
+      amount: amountInt,
       paid: false,
       createdAt: nowIso,
       paidAt: null,

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -77,6 +77,9 @@ import {
 type SyncState = 'local' | 'syncing' | 'synced' | 'offline' | 'error';
 
 export function BoutiqueApp() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const wasOfflineRef = useRef(false);
   const [data, setData] = useState<ShopDataSnapshot>(() =>
     dataLayer.getSnapshot()
   );
@@ -340,6 +343,23 @@ export function BoutiqueApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Automatically push pending local snapshot when network returns after offline edits
+  useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+      return;
+    }
+    if (
+      wasOfflineRef.current &&
+      isSupabaseConfigured() &&
+      user &&
+      data.settings.shopId
+    ) {
+      wasOfflineRef.current = false;
+      syncCloudIfActive(dataLayer.getSnapshot());
+    }
+  }, [isOnline, user, data.settings.shopId, syncCloudIfActive]);
+
   const handleQueueChange = useCallback((count: number) => {
     setQueuedCount(count);
   }, []);
@@ -442,70 +462,6 @@ export function BoutiqueApp() {
     refresh(false);
   };
 
-  const handleAuthSignIn = async (email: string, password: string) => {
-    setSyncState('syncing');
-    const authUser = await supabaseSync.signIn(email, password);
-    setUser(authUser);
-    const remoteShops = await supabaseSync.listShops();
-    setShops(remoteShops);
-    if (remoteShops.length > 0) {
-      const chosen = remoteShops[0];
-      const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
-      if (remoteSnap) {
-        if (authUser.onboarding) {
-          remoteSnap.settings.onboarding = authUser.onboarding;
-        }
-        dataLayer.replaceSnapshot(remoteSnap, chosen.id);
-        setData(remoteSnap);
-        setResetVersion((v) => v + 1);
-        setSyncState('synced');
-      } else {
-        setSyncState('error');
-      }
-    } else {
-      setSyncState('synced');
-    }
-    const refHub = await supabaseSync.getReferralHubState(authUser.id);
-    setIsAmbassadorAccount(refHub.profile.typeCompte === 'ambassadeur');
-    setIsAdminAccount(refHub.isAdmin);
-    setUnreadActivatedReferrals(
-      refHub.referrals.filter(
-        (r) =>
-          (r.statut === 'actif' || r.statut === 'récompensé') &&
-          !r.notifieParrain
-      )
-    );
-    setRemoteShopsLoaded(true);
-    setAuthChecked(true);
-  };
-
-  const handleAuthSignUp = async (email: string, password: string) => {
-    const res = await supabaseSync.signUp(email, password);
-    if (!res.needsEmailConfirm && res.user) {
-      const pendingRef = readPendingReferralCode();
-      if (pendingRef) {
-        const claim = await supabaseSync.claimReferralCode(
-          pendingRef,
-          null,
-          'Nouvelle boutique'
-        );
-        if (claim.ok || claim.alreadyClaimed) {
-          clearPendingReferralCode();
-        } else if (claim.error) {
-          throw new Error(claim.error);
-        }
-      }
-    }
-    if (res.user) {
-      setUser(res.user);
-      setShops([]);
-      setRemoteShopsLoaded(true);
-      setAuthChecked(true);
-      setSyncState('synced');
-    }
-    return { needsEmailConfirm: res.needsEmailConfirm };
-  };
-
   const handleSignOut = async () => {
     await supabaseSync.signOut();
     setUser(null);
@@ -517,6 +473,29 @@ export function BoutiqueApp() {
     setResetVersion((v) => v + 1);
     setActiveTab('dashboard');
     refresh(false);
+  };
+
+  const handleDeleteAccount = async () => {
+    const res = await supabaseSync.deleteMyAccount();
+    if (!res.ok) return res;
+    if (isSupabaseConfigured()) {
+      await supabaseSync.signOut().catch(() => {});
+    }
+    setUser(null);
+    setShops([]);
+    setSyncState('local');
+    setShowLocalWizard(false);
+    dataLayer.resetAllData();
+    window.localStorage.removeItem('zando_entered_app_v1');
+    clearPendingReferralCode();
+    setQueuedCount(0);
+    setResetVersion((v) => v + 1);
+    setActiveTab('dashboard');
+    refresh(false);
+    if (isSupabaseConfigured()) {
+      navigate('/connexion', { replace: true });
+    }
+    return res;
   };
 
   const handleSelectShop = (shopId: string) => {
@@ -775,38 +754,10 @@ export function BoutiqueApp() {
     );
   }
 
-  // Strict Auth Gate: When Supabase is configured, NEVER allow dashboard or shop creation without login.
+  // Strict Auth Gate: When Supabase is configured, redirect cleanly to /connexion without rendering protected UI.
   if (isSupabaseConfigured() && !user) {
-    return (
-      <>
-        <ServiceWorkerRegistrar />
-        <div className="flex min-h-screen flex-col bg-[#f5f5f2]">
-          <header className="border-b border-[#171715]/[0.07] bg-white/85 backdrop-blur-md">
-            <div className="mx-auto flex h-[56px] w-full max-w-[1040px] items-center justify-between px-4 sm:px-6 lg:px-8">
-              <Link to="/?home=1" className="flex items-center gap-2">
-                <BrandLogo size={26} />
-                <span className="text-[15.5px] font-extrabold tracking-[-0.025em] text-[#171715]">
-                  Zando
-                </span>
-              </Link>
-              <Link
-                to="/?home=1"
-                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#5f5e59] transition hover:text-[#171715]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Accueil</span>
-              </Link>
-            </div>
-          </header>
-          <div className="flex flex-1 items-center">
-            <WelcomeScreen
-              onAuthSignIn={handleAuthSignIn}
-              onAuthSignUp={handleAuthSignUp}
-            />
-          </div>
-        </div>
-      </>
-    );
+    const nextSearch = location.search || '';
+    return <Navigate to={`/connexion${nextSearch}`} replace />;
   }
 
   // Logged-in user who hasn't completed the SaaS onboarding questionnaire OR has no shop yet
@@ -1347,6 +1298,7 @@ export function BoutiqueApp() {
           onExportCsv={handleExportCsv}
           onResetAll={handleResetAll}
           onSignOut={isSupabaseConfigured() && user ? () => void handleSignOut() : undefined}
+          onDeleteAccount={handleDeleteAccount}
           onReferralNotificationsSeen={() => setUnreadActivatedReferrals([])}
         />
       </div>

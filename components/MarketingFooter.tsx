@@ -47,6 +47,22 @@ export function MarketingFooter() {
           </Link>
         </nav>
       </div>
+      <div className="border-t border-[#37352f]/5">
+        <div className="mx-auto flex w-full max-w-[1160px] flex-wrap items-center justify-between gap-3 px-4 py-3 text-[12.5px] text-[#6b6963] sm:px-6 lg:px-8">
+          <span>© {new Date().getFullYear()} Zando — Niamey, Niger</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link to="/mentions-legales" className="transition hover:text-[#23221f]">
+              Mentions légales
+            </Link>
+            <Link to="/confidentialite" className="transition hover:text-[#23221f]">
+              Confidentialité
+            </Link>
+            <Link to="/cgu" className="transition hover:text-[#23221f]">
+              Conditions d&apos;utilisation
+            </Link>
+          </div>
+        </div>
+      </div>
     </footer>
   );
 }

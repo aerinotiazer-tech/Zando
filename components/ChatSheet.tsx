@@ -192,6 +192,7 @@ export function ChatSheet({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastVoiceTriggerRef = useRef<number>(0);
   const lastPromptIdRef = useRef<number>(0);
+  const confirmedIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -811,6 +812,9 @@ export function ChatSheet({
   };
 
   const handleConfirm = (msgId: string) => {
+    if (confirmedIdsRef.current.has(msgId)) return;
+    const existingMsg = messagesRef.current.find((m) => m.id === msgId);
+    if (existingMsg?.confirmationState === 'confirmed') return;
     const actions = draftActionsMap[msgId] ?? [];
     const valid = actions.filter(
       (a) =>
@@ -819,6 +823,7 @@ export function ChatSheet({
     );
     if (valid.length === 0) return;
 
+    confirmedIdsRef.current.add(msgId);
     onConfirmActions(valid);
 
     setMessages((prev) => [
@@ -1274,7 +1279,7 @@ export function ChatSheet({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filtrer par produit, client ou bilan..."
                 aria-label="Filtrer les messages"
-                className="min-w-0 flex-1 bg-transparent text-[13px] text-[#171715] placeholder:text-[#8f8d87] focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent text-base text-[#171715] placeholder:text-[#8f8d87] focus:outline-none sm:text-[13px]"
               />
               {searchQuery && (
                 <button
@@ -1440,6 +1445,10 @@ export function ChatSheet({
                       <p className="text-sm font-semibold leading-snug">
                         {msg.text}
                       </p>
+                      <p className="mt-1.5 text-xs text-[#8c2a10]/80">
+                        Vous pouvez aussi fermer cette fenêtre et utiliser les
+                        boutons manuels (Vente, Achat, Dépense).
+                      </p>
                       {msg.retryPayload && (
                         <button
                           type="button"
@@ -1449,7 +1458,7 @@ export function ChatSheet({
                               skipUserBubble: true,
                             })
                           }
-                          className="mt-3 inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-[#b42318]/20 bg-white px-3.5 text-xs font-semibold text-[#b42318] transition hover:bg-[#f7f6f3]"
+                          className="mt-3 inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#b42318]/20 bg-white px-3.5 text-xs font-semibold text-[#b42318] transition hover:bg-[#f7f6f3]"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                           <span>Réessayer</span>
@@ -1618,7 +1627,7 @@ export function ChatSheet({
                                         product: e.target.value,
                                       })
                                     }
-                                    className="min-h-[40px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
+                                    className="min-h-[40px] w-full rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-medium"
                                   />
                                   <div className="grid grid-cols-2 gap-2">
                                     <select
@@ -1630,7 +1639,7 @@ export function ChatSheet({
                                             .value as ExpenseCategory,
                                         })
                                       }
-                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 bg-white px-3 text-sm font-medium"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 bg-white px-3 text-base sm:text-sm font-medium"
                                     >
                                       {(
                                         Object.keys(
@@ -1657,7 +1666,7 @@ export function ChatSheet({
                                           ),
                                         })
                                       }
-                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-bold tabular-nums"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-bold tabular-nums"
                                     />
                                   </div>
                                 </>
@@ -1674,7 +1683,7 @@ export function ChatSheet({
                                           product: e.target.value,
                                         })
                                       }
-                                      className="col-span-2 min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
+                                      className="col-span-2 min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-medium"
                                     />
                                     <input
                                       type="text"
@@ -1686,7 +1695,7 @@ export function ChatSheet({
                                           unit: e.target.value,
                                         })
                                       }
-                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-medium"
                                     />
                                   </div>
                                   <div className="grid grid-cols-2 gap-2">
@@ -1705,7 +1714,7 @@ export function ChatSheet({
                                             buy_price: Math.max(0, Number(e.target.value) || 0),
                                           })
                                         }
-                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                     <div>
@@ -1725,7 +1734,7 @@ export function ChatSheet({
                                             unit_price: sp,
                                           });
                                         }}
-                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-bold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-bold tabular-nums"
                                       />
                                     </div>
                                   </div>
@@ -1745,7 +1754,7 @@ export function ChatSheet({
                                             quantity: Math.max(0, Number(e.target.value) || 0),
                                           })
                                         }
-                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                     <div>
@@ -1763,7 +1772,7 @@ export function ChatSheet({
                                             alert_threshold: Math.max(0, Number(e.target.value) || 0),
                                           })
                                         }
-                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                   </div>
@@ -1781,7 +1790,7 @@ export function ChatSheet({
                                           product: e.target.value,
                                         })
                                       }
-                                      className="col-span-2 min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
+                                      className="col-span-2 min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-medium"
                                     />
                                     <input
                                       type="number"
@@ -1797,7 +1806,7 @@ export function ChatSheet({
                                           ),
                                         })
                                       }
-                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-semibold tabular-nums"
                                     />
                                   </div>
 
@@ -1812,7 +1821,7 @@ export function ChatSheet({
                                           customer: e.target.value || null,
                                         })
                                       }
-                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-medium"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-medium"
                                     />
                                     <input
                                       type="number"
@@ -1829,7 +1838,7 @@ export function ChatSheet({
                                           ),
                                         })
                                       }
-                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-sm font-bold tabular-nums"
+                                      className="min-h-[40px] rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-bold tabular-nums"
                                     />
                                   </div>
 
@@ -1857,7 +1866,7 @@ export function ChatSheet({
                                             ),
                                           })
                                         }
-                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-sm font-semibold tabular-nums"
+                                        className="min-h-[38px] w-full rounded-lg border border-[#23221f]/15 px-3 text-base sm:text-sm font-semibold tabular-nums"
                                       />
                                     </div>
                                   )}
@@ -2066,7 +2075,7 @@ export function ChatSheet({
                       : 'Hors ligne : sera mis en attente...'
                   }
                   aria-label="Votre message à l'assistant"
-                  className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm font-medium text-[#23221f] placeholder:text-[#23221f]/45 focus:outline-none"
+                  className="min-h-[44px] min-w-0 flex-1 bg-transparent text-base font-medium text-[#23221f] placeholder:text-[#23221f]/45 focus:outline-none sm:text-sm"
                 />
                 <button
                   type="submit"

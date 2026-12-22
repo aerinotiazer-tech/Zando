@@ -89,7 +89,7 @@ export function DebtsView({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const numericAmount = Number(amount.replace(/\s+/g, ''));
+    const numericAmount = Math.round(Number(amount.replace(/\s+/g, '')) || 0);
     const numericQty = Math.max(1, Number(quantity) || 1);
     if (!customerName.trim()) {
       setFormError('Indiquez le nom du client.');
@@ -221,7 +221,7 @@ export function DebtsView({
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="Ex : Moussa"
-                className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
               />
             </div>
 
@@ -239,7 +239,7 @@ export function DebtsView({
                   value={productName}
                   onChange={(e) => setProductName(e.target.value)}
                   placeholder="Ex : Sac de riz"
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
               <div>
@@ -256,7 +256,7 @@ export function DebtsView({
                   inputMode="numeric"
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base font-semibold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
             </div>
@@ -277,7 +277,7 @@ export function DebtsView({
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="15000"
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm font-bold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base font-bold tabular-nums text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
               <div>
@@ -293,7 +293,7 @@ export function DebtsView({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+227..."
-                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-sm text-[#23221f] focus:border-[#3D7A3E] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-lg border border-[#23221f]/15 bg-white px-3.5 text-base text-[#23221f] focus:border-[#3D7A3E] focus:outline-none sm:text-sm"
                 />
               </div>
             </div>
@@ -422,7 +422,7 @@ export function DebtsView({
                               placeholder="+227 90 12 34 56"
                               aria-label={`Téléphone de ${group.customerName}`}
                               autoFocus
-                              className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#23221f]/15 bg-white px-3 text-sm font-medium focus:border-[#3D7A3E] focus:outline-none"
+                              className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-[#23221f]/15 bg-white px-3 text-base font-medium focus:border-[#3D7A3E] focus:outline-none sm:min-h-[40px] sm:text-sm"
                             />
                             <button
                               type="submit"

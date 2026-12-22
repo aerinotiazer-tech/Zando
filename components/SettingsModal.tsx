@@ -61,6 +61,7 @@ interface SettingsModalProps {
   onExportCsv: () => void;
   onResetAll: () => void;
   onSignOut?: () => void;
+  onReferralNotificationsSeen?: () => void;
 }
 
 const SECTIONS: Array<{
@@ -78,8 +79,8 @@ const SECTIONS: Array<{
   },
   {
     id: 'referral',
-    label: 'Parrainage & Ambassadeurs',
-    shortLabel: 'Parrainage',
+    label: 'Inviter un boutiquier',
+    shortLabel: 'Inviter',
     icon: Gift,
   },
   {
@@ -112,6 +113,7 @@ export function SettingsModal({
   onExportCsv,
   onResetAll,
   onSignOut,
+  onReferralNotificationsSeen,
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [nameInput, setNameInput] = useState(settings.shopName);
@@ -589,8 +591,8 @@ export function SettingsModal({
                       <ReferralAmbassadorPanel
                         user={user}
                         shopName={settings.shopName}
-                        shopCity={settings.city}
-                        shopPhone={settings.phone}
+                        onCloseModal={onClose}
+                        onNotificationsSeen={onReferralNotificationsSeen}
                       />
                     )}
 

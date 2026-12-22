@@ -329,9 +329,15 @@ export type PayoutMethod =
 
 export type AmbassadorStatus = 'pending' | 'active' | 'paused' | 'rejected';
 
+export type AccountType = 'normal' | 'ambassadeur';
+
+export type ParrainageStatut = 'inscrit' | 'actif' | 'récompensé';
+
 export interface ReferralProfile {
   userId: string;
   referralCode: string;
+  typeCompte: AccountType;
+  premiumJusquAu?: string | null;
   referredByCode?: string | null;
   proBonusDays: number;
   rewardBalanceFcfa: number;
@@ -340,17 +346,53 @@ export interface ReferralProfile {
 
 export interface ReferralRecord {
   id: string;
-  referrerUserId: string;
-  referrerCode: string;
-  referredUserId: string;
+  filleulNom: string;
+  statut: ParrainageStatut;
+  ventesCount: number;
+  dateCreation: string;
+  dateActivation?: string | null;
+  notifieParrain?: boolean;
+  // Optional legacy/compat fields
+  referrerUserId?: string;
+  referrerCode?: string;
+  referredUserId?: string;
   referredShopId?: string | null;
-  referredShopName: string;
-  referredCity: string;
-  status: 'signed_up' | 'shop_active' | 'pro_converted';
-  referrerRewardDays: number;
-  commissionFcfa: number;
-  createdAt: string;
+  referredShopName?: string;
+  referredCity?: string;
+  referrerRewardDays?: number;
+  commissionFcfa?: number;
+  createdAt?: string;
   activatedAt?: string | null;
+}
+
+export interface AmbassadorShopRecord {
+  id: string;
+  shopName: string;
+  ventesCount: number;
+  isActive10: boolean;
+  statut: ParrainageStatut;
+  dateCreation: string;
+  dateActivation?: string | null;
+}
+
+export interface AmbassadorWeeklyBucket {
+  weekStartIso: string;
+  label: string;
+  inscribedCount: number;
+  activeCount: number;
+}
+
+export interface AdminAmbassadorRow {
+  userId: string;
+  email: string;
+  shopName: string;
+  referralCode: string;
+  typeCompte: AccountType;
+  totalInscribed: number;
+  totalActive10: number;
+  weeklyInscribed: number;
+  weeklyActive10: number;
+  lastActivityAt: string;
 }
 
 export interface AmbassadorProfile {
@@ -387,11 +429,16 @@ export interface AmbassadorPayout {
 export interface ReferralSummaryStats {
   totalInvited: number;
   activeShops: number;
-  proConversions: number;
+  rewardedShops: number;
   earnedProDays: number;
+  monthlyRewardsUsed: number;
+  monthlyRewardsLimit: number;
+  premiumJusquAu: string | null;
+  proConversions: number;
   earnedFcfa: number;
   paidFcfa: number;
   pendingPayoutFcfa: number;
   availableFcfa: number;
 }
+
 

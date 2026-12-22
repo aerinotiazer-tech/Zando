@@ -26,12 +26,30 @@ const AmbassadeursPage = lazy(() =>
     default: m.AmbassadeursPage,
   }))
 );
+const MesBoutiquesPage = lazy(() =>
+  import('@/src/pages/MesBoutiquesPage').then((m) => ({
+    default: m.MesBoutiquesPage,
+  }))
+);
+const AdminAmbassadeursPage = lazy(() =>
+  import('@/src/pages/AdminAmbassadeursPage').then((m) => ({
+    default: m.AdminAmbassadeursPage,
+  }))
+);
 
-function ScrollToTop() {
-  const { pathname } = useLocation();
+function ScrollAndCaptureReferral() {
+  const { pathname, search } = useLocation();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+
+  useEffect(() => {
+    const refParam = new URLSearchParams(search).get('ref')?.trim();
+    if (refParam) {
+      storePendingReferralCode(refParam);
+    }
+  }, [search]);
+
   return null;
 }
 
@@ -54,13 +72,15 @@ function ReferralRedirectPage() {
 export default function App() {
   return (
     <>
-      <ScrollToTop />
+      <ScrollAndCaptureReferral />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<LandingMosaicPage />} />
           <Route path="/comment-ca-marche" element={<CommentCaMarchePage />} />
           <Route path="/tarifs" element={<TarifsPage />} />
           <Route path="/ambassadeurs" element={<AmbassadeursPage />} />
+          <Route path="/mes-boutiques" element={<MesBoutiquesPage />} />
+          <Route path="/admin/ambassadeurs" element={<AdminAmbassadeursPage />} />
           <Route path="/installer" element={<InstallerPage />} />
           <Route path="/connexion" element={<ConnexionPage />} />
           <Route path="/app" element={<BoutiqueApp />} />

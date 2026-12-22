@@ -11,111 +11,128 @@ import { VitePWA } from 'vite-plugin-pwa';
  * Never included in the static `dist/` production build.
  */
 function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
+  const handleApiRoute = (
+    routePath: string,
+    loader: () => Promise<{
+      onRequestOptions: (ctx: { request: Request; env: Record<string, string> }) => Promise<Response>;
+      onRequestPost: (ctx: { request: Request; env: Record<string, string> }) => Promise<Response>;
+    }>
+  ) => async (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      const chunks: Buffer[] = [];
+      let receivedBytes = 0;
+      const maxBytes = 9 * 1024 * 1024;
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        receivedBytes += buf.length;
+        if (receivedBytes > maxBytes) {
+          res.statusCode = 413;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(
+            JSON.stringify({
+              error: 'Message ou enregistrement audio trop volumineux.',
+            })
+          );
+          return;
+        }
+        chunks.push(buf);
+      }
+      const rawBody = Buffer.concat(chunks);
+      const method = (req.method || 'GET').toUpperCase();
+
+      const mod = await loader();
+      const headers = new Headers();
+      if (typeof req.headers['content-type'] === 'string') {
+        headers.set('Content-Type', req.headers['content-type']);
+      }
+      if (typeof req.headers['authorization'] === 'string') {
+        headers.set('Authorization', req.headers['authorization']);
+      }
+      if (typeof req.headers['origin'] === 'string') {
+        headers.set('Origin', req.headers['origin']);
+      }
+      const remoteIp =
+        (typeof req.headers['x-forwarded-for'] === 'string' &&
+          req.headers['x-forwarded-for']) ||
+        req.socket?.remoteAddress ||
+        '127.0.0.1';
+      headers.set('X-Forwarded-For', remoteIp);
+
+      const workerEnv = {
+        GEMINI_API_KEY: env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '',
+        GROQ_API_KEY: env.GROQ_API_KEY || process.env.GROQ_API_KEY || '',
+        SUPABASE_URL:
+          env.SUPABASE_URL ||
+          env.VITE_SUPABASE_URL ||
+          process.env.SUPABASE_URL ||
+          '',
+        SUPABASE_ANON_KEY:
+          env.SUPABASE_ANON_KEY ||
+          env.VITE_SUPABASE_ANON_KEY ||
+          process.env.SUPABASE_ANON_KEY ||
+          '',
+        APP_ORIGIN: env.APP_ORIGIN || process.env.APP_ORIGIN || '',
+      };
+
+      if (method === 'OPTIONS') {
+        const webReq = new Request(`http://localhost:3000${routePath}`, {
+          method: 'OPTIONS',
+          headers,
+        });
+        const out = await mod.onRequestOptions({
+          request: webReq,
+          env: workerEnv,
+        });
+        res.statusCode = out.status;
+        out.headers.forEach((v: string, k: string) => res.setHeader(k, v));
+        res.end();
+        return;
+      }
+
+      if (method !== 'POST') {
+        res.statusCode = 405;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: 'Méthode non autorisée.' }));
+        return;
+      }
+
+      const webReq = new Request(`http://localhost:3000${routePath}`, {
+        method: 'POST',
+        headers,
+        body: rawBody,
+      });
+
+      const out: Response = await mod.onRequestPost({
+        request: webReq,
+        env: workerEnv,
+      });
+
+      res.statusCode = out.status;
+      out.headers.forEach((v: string, k: string) => res.setHeader(k, v));
+      const text = await out.text();
+      res.end(text);
+    } catch {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(
+        JSON.stringify({
+          error:
+            "Impossible de joindre l'assistant pour le moment. Vérifiez votre connexion et réessayez.",
+        })
+      );
+    }
+  };
+
   return {
     name: 'zando-cloudflare-dev-functions',
     configureServer(server) {
       server.middlewares.use(
         '/api/gemini',
-        async (req: IncomingMessage, res: ServerResponse) => {
-          try {
-            const chunks: Buffer[] = [];
-            let receivedBytes = 0;
-            const maxBytes = 9 * 1024 * 1024;
-            for await (const chunk of req) {
-              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-              receivedBytes += buf.length;
-              if (receivedBytes > maxBytes) {
-                res.statusCode = 413;
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.end(
-                  JSON.stringify({
-                    error: 'Message ou enregistrement audio trop volumineux.',
-                  })
-                );
-                return;
-              }
-              chunks.push(buf);
-            }
-            const rawBody = Buffer.concat(chunks);
-            const method = (req.method || 'GET').toUpperCase();
-
-            const mod = await import('./functions/api/gemini.js');
-            const headers = new Headers();
-            if (typeof req.headers['content-type'] === 'string') {
-              headers.set('Content-Type', req.headers['content-type']);
-            }
-            if (typeof req.headers['authorization'] === 'string') {
-              headers.set('Authorization', req.headers['authorization']);
-            }
-            if (typeof req.headers['origin'] === 'string') {
-              headers.set('Origin', req.headers['origin']);
-            }
-
-            const workerEnv = {
-              GEMINI_API_KEY:
-                env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '',
-              GROQ_API_KEY: env.GROQ_API_KEY || process.env.GROQ_API_KEY || '',
-              SUPABASE_URL:
-                env.SUPABASE_URL ||
-                env.VITE_SUPABASE_URL ||
-                process.env.SUPABASE_URL ||
-                '',
-              SUPABASE_ANON_KEY:
-                env.SUPABASE_ANON_KEY ||
-                env.VITE_SUPABASE_ANON_KEY ||
-                process.env.SUPABASE_ANON_KEY ||
-                '',
-              APP_ORIGIN: env.APP_ORIGIN || process.env.APP_ORIGIN || '',
-            };
-
-            if (method === 'OPTIONS') {
-              const webReq = new Request('http://localhost:3000/api/gemini', {
-                method: 'OPTIONS',
-                headers,
-              });
-              const out = await mod.onRequestOptions({
-                request: webReq,
-                env: workerEnv,
-              });
-              res.statusCode = out.status;
-              out.headers.forEach((v: string, k: string) => res.setHeader(k, v));
-              res.end();
-              return;
-            }
-
-            if (method !== 'POST') {
-              res.statusCode = 405;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(JSON.stringify({ error: 'Méthode non autorisée.' }));
-              return;
-            }
-
-            const webReq = new Request('http://localhost:3000/api/gemini', {
-              method: 'POST',
-              headers,
-              body: rawBody,
-            });
-
-            const out: Response = await mod.onRequestPost({
-              request: webReq,
-              env: workerEnv,
-            });
-
-            res.statusCode = out.status;
-            out.headers.forEach((v: string, k: string) => res.setHeader(k, v));
-            const text = await out.text();
-            res.end(text);
-          } catch {
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(
-              JSON.stringify({
-                error:
-                  "Impossible de joindre l'assistant pour le moment. Vérifiez votre connexion et réessayez.",
-              })
-            );
-          }
-        }
+        handleApiRoute('/api/gemini', () => import('./functions/api/gemini.js'))
+      );
+      server.middlewares.use(
+        '/api/referral',
+        handleApiRoute('/api/referral', () => import('./functions/api/referral.js'))
       );
     },
   };

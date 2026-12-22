@@ -945,10 +945,10 @@ export function DashboardView({
             </span>
             <div className="min-w-0">
               <p className="truncate text-[13px] font-bold text-[#171715]">
-                Inviter un commerçant · Gagnez +30 jours Pro
+                Inviter un boutiquier · +30 jours offerts
               </p>
               <p className="truncate text-[12px] text-[#5f5e59]">
-                Partagez votre lien de parrainage ou rejoignez le programme Ambassadeurs en FCFA.
+                Partagez votre code unique : vous et votre filleul gagnez 30 jours Pro dès sa 5e vente.
               </p>
             </div>
           </div>

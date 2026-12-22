@@ -7,52 +7,52 @@ import { MarketingFooter } from '@/components/MarketingFooter';
 
 const PROGRAMS = [
   {
-    name: 'Parrainage Commerçants',
-    audience: 'Pour chaque boutiquier déjà inscrit sur Zando',
-    reward: '+30 jours Pro',
-    period: 'par boutique invitée et activée',
+    name: 'Inviter un boutiquier',
+    audience: 'Pour chaque boutiquier inscrit sur Zando',
+    reward: '+30 jours',
+    period: 'offerts pour vous et votre filleul',
     featured: false,
     points: [
-      'Votre filleul reçoit 14 jours Pro offerts à l’ouverture',
-      'Lien personnel prêt à partager en 1 clic sur WhatsApp',
-      'Palier 3 filleuls : +90 jours Pro et 2 500 FCFA bonus',
-      'Palier 5 filleuls : accès direct au statut Ambassadeur',
+      'Chaque compte reçoit un code unique de 6 caractères dès l’inscription',
+      'Partagez votre lien ou votre code en 1 clic sur WhatsApp',
+      'Votre filleul devient actif dès qu’il enregistre 5 ventes',
+      '+30 jours Pro crédités automatiquement pour chacun (max 10 par mois)',
     ],
-    ctaLabel: 'Inviter depuis mon compte',
+    ctaLabel: 'Inviter un boutiquier',
     to: '/app?open=referral',
   },
   {
-    name: 'Programme Ambassadeurs',
-    audience: 'Créateurs TikTok, Facebook et agents de marché',
-    reward: '1 000 FCFA',
-    period: 'par boutique active + 20 % sur les plans Pro',
+    name: 'Comptes Ambassadeurs',
+    audience: 'Agents terrain et partenaires de marché',
+    reward: '10 ventes',
+    period: 'pour valider une boutique active par semaine',
     featured: true,
     points: [
-      'Code promo personnalisé (ex. NIAMEY10 ou votre prénom)',
-      '1 000 FCFA crédités dès qu’un commerçant crée sa boutique',
-      '20 % récurrents sur chaque passage au plan Pro (5 000 FCFA)',
-      'Retraits rapides dès 1 000 FCFA via Airtel Money, Moov Money, Nita ou Amana',
+      'Suivi clair sur votre page dédiée « Mes boutiques »',
+      'Nombre de boutiques inscrites et actives classé par semaine',
+      'Calcul simple de vos commissions avec l’équipe Zando',
+      'Statut activé directement par l’administrateur Zando',
     ],
-    ctaLabel: 'Devenir Ambassadeur',
-    to: '/app?open=referral',
+    ctaLabel: 'Voir mes boutiques',
+    to: '/mes-boutiques',
   },
 ];
 
 const STEPS = [
   {
     num: '01',
-    title: 'Activez votre code',
-    desc: 'Connectez-vous à Zando et ouvrez Paramètres → Parrainage pour récupérer votre lien ou demander un code personnalisé.',
+    title: 'Récupérez votre code unique',
+    desc: 'Connectez-vous à Zando et ouvrez « Inviter un boutiquier » dans le menu pour copier votre code de 6 caractères ou votre lien.',
   },
   {
     num: '02',
-    title: 'Partagez sur le terrain ou en ligne',
-    desc: 'Montrez la dictée vocale en français, haoussa ou zarma en boutique, sur WhatsApp ou en vidéo TikTok.',
+    title: 'Partagez sur WhatsApp ou sur le marché',
+    desc: 'Envoyez le message prérempli ou saisissez votre code lors de l’inscription d’un ami boutiquier.',
   },
   {
     num: '03',
-    title: 'Encaissez vos récompenses',
-    desc: 'Suivez chaque boutique inscrite en direct et demandez votre retrait FCFA dès 1 000 FCFA.',
+    title: 'Débloquez +30 jours offerts',
+    desc: 'Dès la 5e vente réelle enregistrée par votre filleul, +30 jours offerts sont ajoutés des deux côtés.',
   },
 ];
 

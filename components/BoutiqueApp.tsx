@@ -5,6 +5,8 @@ import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
+  Award,
+  CheckCircle2,
   ChevronDown,
   Cloud,
   CloudOff,
@@ -20,6 +22,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Store,
   Users,
   WifiOff,
@@ -32,6 +35,7 @@ import type {
   MultiSaleInput,
   OnboardingProfile,
   Product,
+  ReferralRecord,
   ShopDataSnapshot,
   ShopSummary,
   TabId,
@@ -120,6 +124,12 @@ export function BoutiqueApp() {
   });
   const isOnline = useOnlineStatus();
   const pwa = usePWAInstall();
+  const [isAmbassadorAccount, setIsAmbassadorAccount] = useState(false);
+  const [isAdminAccount, setIsAdminAccount] = useState(false);
+  const [unreadActivatedReferrals, setUnreadActivatedReferrals] = useState<
+    ReferralRecord[]
+  >([]);
+  const [selfRefNotice, setSelfRefNotice] = useState('');
 
   const syncCloudIfActive = useCallback(
     (snapshot: ShopDataSnapshot) => {
@@ -237,6 +247,29 @@ export function BoutiqueApp() {
           }
         } else {
           setSyncState('synced');
+        }
+
+        const refHub = await supabaseSync.getReferralHubState(authUser.id);
+        if (!cancelled) {
+          setIsAmbassadorAccount(refHub.profile.typeCompte === 'ambassadeur');
+          setIsAdminAccount(refHub.isAdmin);
+          setUnreadActivatedReferrals(
+            refHub.referrals.filter(
+              (r) =>
+                (r.statut === 'actif' || r.statut === 'récompensé') &&
+                !r.notifieParrain
+            )
+          );
+          if (
+            urlRef &&
+            refHub.profile.referralCode &&
+            urlRef.toUpperCase() === refHub.profile.referralCode.toUpperCase()
+          ) {
+            clearPendingReferralCode();
+            setSelfRefNotice(
+              'Vous ne pouvez pas utiliser votre propre code de parrainage.'
+            );
+          }
         }
       } finally {
         if (!cancelled) {
@@ -432,12 +465,37 @@ export function BoutiqueApp() {
     } else {
       setSyncState('synced');
     }
+    const refHub = await supabaseSync.getReferralHubState(authUser.id);
+    setIsAmbassadorAccount(refHub.profile.typeCompte === 'ambassadeur');
+    setIsAdminAccount(refHub.isAdmin);
+    setUnreadActivatedReferrals(
+      refHub.referrals.filter(
+        (r) =>
+          (r.statut === 'actif' || r.statut === 'récompensé') &&
+          !r.notifieParrain
+      )
+    );
     setRemoteShopsLoaded(true);
     setAuthChecked(true);
   };
 
   const handleAuthSignUp = async (email: string, password: string) => {
     const res = await supabaseSync.signUp(email, password);
+    if (!res.needsEmailConfirm && res.user) {
+      const pendingRef = readPendingReferralCode();
+      if (pendingRef) {
+        const claim = await supabaseSync.claimReferralCode(
+          pendingRef,
+          null,
+          'Nouvelle boutique'
+        );
+        if (claim.ok || claim.alreadyClaimed) {
+          clearPendingReferralCode();
+        } else if (claim.error) {
+          throw new Error(claim.error);
+        }
+      }
+    }
     if (res.user) {
       setUser(res.user);
       setShops([]);
@@ -944,8 +1002,26 @@ export function BoutiqueApp() {
               className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
             >
               <Gift className="h-3.5 w-3.5 text-[#3D7A3E]" />
-              <span>Parrainage &amp; Ambassadeurs</span>
+              <span>Inviter un boutiquier</span>
             </button>
+            {isAmbassadorAccount && (
+              <Link
+                to="/mes-boutiques"
+                className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
+              >
+                <Award className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                <span>Mes boutiques</span>
+              </Link>
+            )}
+            {isAdminAccount && (
+              <Link
+                to="/admin/ambassadeurs"
+                className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                <span>Admin ambassadeurs</span>
+              </Link>
+            )}
             <Link
               to="/installer"
               className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
@@ -1091,6 +1167,59 @@ export function BoutiqueApp() {
 
           {/* Scrollable Content with subtle tab animation */}
           <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-[156px] pt-3.5 lg:px-7 lg:py-6 lg:pb-12">
+            {selfRefNotice && (
+              <div
+                role="alert"
+                className="mb-3.5 flex items-center justify-between gap-3 rounded-xl border border-[#b42318]/20 bg-[#fdf4f3] px-4 py-2.5 text-[13px] font-semibold text-[#b42318]"
+              >
+                <span>{selfRefNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelfRefNotice('')}
+                  aria-label="Fermer"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-[#b42318]/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {unreadActivatedReferrals.length > 0 && (
+              <div
+                role="status"
+                className="mb-3.5 flex items-center justify-between gap-3 rounded-xl border border-[#3D7A3E]/30 bg-[#eff4ee] px-4 py-3 text-[#2f6030]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsSection('referral');
+                    setSettingsOpen(true);
+                  }}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[13px] font-semibold"
+                >
+                  <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-[#3D7A3E]" />
+                  <span className="truncate">
+                    Bravo, {unreadActivatedReferrals[0].filleulNom} est actif.
+                    +30 jours offerts !
+                    {unreadActivatedReferrals.length > 1
+                      ? ` (+${unreadActivatedReferrals.length - 1} autre)`
+                      : ''}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUnreadActivatedReferrals([]);
+                    void supabaseSync.markReferralNotificationsSeen();
+                  }}
+                  aria-label="Fermer la notification"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#2f6030] hover:bg-[#3D7A3E]/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
             <motion.div
               key={activeTab}
               initial={{ opacity: 0, y: 6 }}
@@ -1218,6 +1347,7 @@ export function BoutiqueApp() {
           onExportCsv={handleExportCsv}
           onResetAll={handleResetAll}
           onSignOut={isSupabaseConfigured() && user ? () => void handleSignOut() : undefined}
+          onReferralNotificationsSeen={() => setUnreadActivatedReferrals([])}
         />
       </div>
     </>

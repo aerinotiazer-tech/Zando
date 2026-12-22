@@ -1,4 +1,8 @@
 import { onRequestOptions, onRequestPost } from './functions/api/gemini.js';
+import {
+  onRequestOptions as onReferralOptions,
+  onRequestPost as onReferralPost,
+} from './functions/api/referral.js';
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -46,6 +50,24 @@ export default {
         }
         if (request.method === 'POST') {
           return withSecurityHeaders(await onRequestPost({ request, env, ctx }));
+        }
+        return withSecurityHeaders(
+          new Response(JSON.stringify({ error: 'Méthode non autorisée.' }), {
+            status: 405,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+            },
+          })
+        );
+      }
+
+      if (url.pathname === '/api/referral') {
+        if (request.method === 'OPTIONS') {
+          return withSecurityHeaders(await onReferralOptions({ request, env, ctx }));
+        }
+        if (request.method === 'POST') {
+          return withSecurityHeaders(await onReferralPost({ request, env, ctx }));
         }
         return withSecurityHeaders(
           new Response(JSON.stringify({ error: 'Méthode non autorisée.' }), {

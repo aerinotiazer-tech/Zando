@@ -253,7 +253,7 @@ alter table public.shops add column if not exists business_type text;
 alter table public.shops add column if not exists acquisition_source text;
 alter table public.shops add column if not exists shop_size text;
 
--- 14. Admin allowlist for Ambassador approvals & payouts
+-- 14. Admin allowlist for Ambassador approvals & Admin dashboard
 create table if not exists public.admin_emails (
   email text primary key
 );
@@ -279,10 +279,48 @@ as $$
   );
 $$;
 
--- 15. Referral profiles (1 per user)
+-- Helper: unique 6-character code (uppercase A-Z & 2-9 without 0/O/1/I)
+create or replace function public.generate_referral_code_6()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  v_code text;
+  v_i integer;
+  v_idx integer;
+  v_tries integer := 0;
+begin
+  loop
+    v_tries := v_tries + 1;
+    v_code := '';
+    for v_i in 1..6 loop
+      v_idx := 1 + floor(random() * length(v_alphabet))::integer;
+      v_code := v_code || substr(v_alphabet, least(length(v_alphabet), v_idx), 1);
+    end loop;
+
+    exit when not exists (
+      select 1 from public.referral_profiles where upper(referral_code) = v_code
+    ) and not exists (
+      select 1 from public.ambassador_profiles where upper(custom_code) = v_code
+    );
+
+    if v_tries > 40 then
+      raise exception 'Impossible de générer un code unique.';
+    end if;
+  end loop;
+  return v_code;
+end;
+$$;
+
+-- 15. Referral profiles (1 per user, auto-created at signup with 6-char code)
 create table if not exists public.referral_profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
   referral_code text unique not null check (char_length(referral_code) between 3 and 24),
+  type_compte text not null default 'normal' check (type_compte in ('normal', 'ambassadeur')),
+  premium_jusqu_au timestamptz,
   referred_by_code text,
   referred_by_user_id uuid references auth.users(id) on delete set null,
   pro_bonus_days integer not null default 0 check (pro_bonus_days >= 0),
@@ -291,15 +329,69 @@ create table if not exists public.referral_profiles (
   updated_at timestamptz not null default now()
 );
 
+alter table public.referral_profiles add column if not exists type_compte text not null default 'normal';
+alter table public.referral_profiles drop constraint if exists referral_profiles_type_compte_check;
+alter table public.referral_profiles add constraint referral_profiles_type_compte_check
+  check (type_compte in ('normal', 'ambassadeur'));
+alter table public.referral_profiles add column if not exists premium_jusqu_au timestamptz;
+
 alter table public.referral_profiles enable row level security;
 drop policy if exists "ref_profile_select_own" on public.referral_profiles;
 create policy "ref_profile_select_own" on public.referral_profiles
   for select using (user_id = auth.uid() or public.is_zando_admin());
 drop policy if exists "ref_profile_insert_own" on public.referral_profiles;
 create policy "ref_profile_insert_own" on public.referral_profiles
-  for insert with check (user_id = auth.uid() and pro_bonus_days = 0 and reward_balance_fcfa = 0);
+  for insert with check (
+    user_id = auth.uid()
+    and type_compte = 'normal'
+    and premium_jusqu_au is null
+    and pro_bonus_days = 0
+    and reward_balance_fcfa = 0
+  );
 
--- 16. Referrals ledger
+-- Auto-assign a 6-char code to every new user upon auth signup
+create or replace function public.handle_new_user_referral()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.referral_profiles (user_id, referral_code, type_compte)
+  values (new.id, public.generate_referral_code_6(), 'normal')
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created_referral on auth.users;
+create trigger on_auth_user_created_referral
+  after insert on auth.users
+  for each row execute function public.handle_new_user_referral();
+
+-- 16. Table "parrainages" (exact server-enforced referral ledger, 1 parrain max per filleul)
+create table if not exists public.parrainages (
+  id uuid primary key default gen_random_uuid(),
+  parrain_id uuid not null references auth.users(id) on delete cascade,
+  filleul_id uuid not null unique references auth.users(id) on delete cascade,
+  filleul_shop_id uuid references public.shops(id) on delete set null,
+  filleul_nom text not null default 'Boutique',
+  code_utilise text not null,
+  statut text not null default 'inscrit' check (statut in ('inscrit', 'actif', 'récompensé')),
+  ventes_count integer not null default 0 check (ventes_count >= 0),
+  date_creation timestamptz not null default now(),
+  date_activation timestamptz,
+  notifie_parrain boolean not null default false
+);
+create index if not exists idx_parrainages_parrain on public.parrainages(parrain_id, date_creation desc);
+create index if not exists idx_parrainages_statut on public.parrainages(statut, date_activation desc);
+
+alter table public.parrainages enable row level security;
+drop policy if exists "parrainages_select_own" on public.parrainages;
+create policy "parrainages_select_own" on public.parrainages
+  for select using (parrain_id = auth.uid() or public.is_zando_admin());
+
+-- Legacy referrals/ambassador tables preserved safely for backwards compatibility
 create table if not exists public.referrals (
   id uuid primary key default gen_random_uuid(),
   referrer_user_id uuid not null references auth.users(id) on delete cascade,
@@ -314,14 +406,12 @@ create table if not exists public.referrals (
   created_at timestamptz not null default now(),
   activated_at timestamptz default now()
 );
-create index if not exists idx_referrals_referrer on public.referrals(referrer_user_id, created_at desc);
-
 alter table public.referrals enable row level security;
 drop policy if exists "referrals_select_own" on public.referrals;
 create policy "referrals_select_own" on public.referrals
   for select using (referrer_user_id = auth.uid() or referred_user_id = auth.uid() or public.is_zando_admin());
 
--- 17. Ambassador accounts & applications
+-- 17. Ambassador accounts & applications (legacy support synced with type_compte)
 create table if not exists public.ambassador_profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
   email text,
@@ -341,7 +431,6 @@ create table if not exists public.ambassador_profiles (
   created_at timestamptz not null default now(),
   approved_at timestamptz
 );
-
 alter table public.ambassador_profiles enable row level security;
 drop policy if exists "ambassador_select_own" on public.ambassador_profiles;
 create policy "ambassador_select_own" on public.ambassador_profiles
@@ -357,7 +446,6 @@ create policy "ambassador_update_own" on public.ambassador_profiles
     or (user_id = auth.uid() and status in ('pending', 'active', 'paused'))
   );
 
--- 18. Ambassador payouts
 create table if not exists public.ambassador_payouts (
   id uuid primary key default gen_random_uuid(),
   ambassador_user_id uuid not null references auth.users(id) on delete cascade,
@@ -368,14 +456,205 @@ create table if not exists public.ambassador_payouts (
   created_at timestamptz not null default now(),
   paid_at timestamptz
 );
-create index if not exists idx_payouts_ambassador on public.ambassador_payouts(ambassador_user_id, created_at desc);
-
 alter table public.ambassador_payouts enable row level security;
 drop policy if exists "payouts_select_own" on public.ambassador_payouts;
 create policy "payouts_select_own" on public.ambassador_payouts
   for select using (ambassador_user_id = auth.uid() or public.is_zando_admin());
 
--- RPC: Public referral code validation (no private PII leaked)
+-- Backfill existing users without a referral_profile & upgrade old ZANDO-% placeholders to 6-char codes
+insert into public.referral_profiles (user_id, referral_code, type_compte)
+select u.id, public.generate_referral_code_6(), 'normal'
+from auth.users u
+where not exists (select 1 from public.referral_profiles rp where rp.user_id = u.id)
+on conflict (user_id) do nothing;
+
+update public.referral_profiles
+set referral_code = public.generate_referral_code_6(),
+    updated_at = now()
+where referral_code like 'ZANDO-%';
+
+-- Server-side helper: evaluate filleul activation & award +30 days (cap 10/month per parrain)
+create or replace function public.evaluate_parrainage_for_user(p_filleul_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_parrainage record;
+  v_sales_count integer := 0;
+  v_shop_id uuid;
+  v_shop_name text;
+  v_monthly_rewards integer := 0;
+begin
+  if p_filleul_id is null then
+    return;
+  end if;
+
+  select * into v_parrainage
+  from public.parrainages
+  where filleul_id = p_filleul_id
+  for update;
+
+  if not found then
+    return;
+  end if;
+
+  select s.id, s.name
+  into v_shop_id, v_shop_name
+  from public.shops s
+  where s.owner_id = p_filleul_id
+  order by s.created_at asc
+  limit 1;
+
+  select count(*)::integer into v_sales_count
+  from public.sales sa
+  join public.shops sh on sh.id = sa.shop_id
+  where sh.owner_id = p_filleul_id
+    and coalesce(sa.source, 'manual') <> 'demo';
+
+  update public.parrainages
+  set ventes_count = v_sales_count,
+      filleul_shop_id = coalesce(v_shop_id, filleul_shop_id),
+      filleul_nom = coalesce(nullif(trim(v_shop_name), ''), filleul_nom)
+  where id = v_parrainage.id;
+
+  -- Activate at 5 real sales if still 'inscrit'
+  if v_parrainage.statut = 'inscrit' and v_sales_count >= 5 then
+    select count(*)::integer into v_monthly_rewards
+    from public.parrainages
+    where parrain_id = v_parrainage.parrain_id
+      and statut = 'récompensé'
+      and date_activation >= date_trunc('month', now());
+
+    if v_monthly_rewards < 10 then
+      update public.parrainages
+      set statut = 'récompensé',
+          date_activation = coalesce(date_activation, now()),
+          notifie_parrain = false
+      where id = v_parrainage.id;
+
+      -- Ensure referral_profiles exist for both and add +30 days to premium_jusqu_au
+      insert into public.referral_profiles (user_id, referral_code, type_compte)
+      values (v_parrainage.parrain_id, public.generate_referral_code_6(), 'normal')
+      on conflict (user_id) do nothing;
+
+      update public.referral_profiles
+      set premium_jusqu_au = greatest(coalesce(premium_jusqu_au, now()), now()) + interval '30 days',
+          pro_bonus_days = pro_bonus_days + 30,
+          updated_at = now()
+      where user_id = v_parrainage.parrain_id;
+
+      insert into public.referral_profiles (user_id, referral_code, type_compte)
+      values (p_filleul_id, public.generate_referral_code_6(), 'normal')
+      on conflict (user_id) do nothing;
+
+      update public.referral_profiles
+      set premium_jusqu_au = greatest(coalesce(premium_jusqu_au, now()), now()) + interval '30 days',
+          pro_bonus_days = pro_bonus_days + 30,
+          updated_at = now()
+      where user_id = p_filleul_id;
+    else
+      -- Monthly cap reached (10 rewards/month max for parrain) -> active without reward
+      update public.parrainages
+      set statut = 'actif',
+          date_activation = coalesce(date_activation, now()),
+          notifie_parrain = false
+      where id = v_parrainage.id;
+    end if;
+  end if;
+end;
+$$;
+
+-- Trigger on sales: automatically recompute filleul sales count & award 30 days at 5th sale
+create or replace function public.trg_sales_sync_parrainage()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_shop_id uuid := coalesce(new.shop_id, old.shop_id);
+  v_owner_id uuid;
+begin
+  if v_shop_id is null then
+    return coalesce(new, old);
+  end if;
+
+  select owner_id into v_owner_id
+  from public.shops
+  where id = v_shop_id;
+
+  if v_owner_id is not null then
+    perform public.evaluate_parrainage_for_user(v_owner_id);
+  end if;
+
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists on_sales_sync_parrainage on public.sales;
+create trigger on_sales_sync_parrainage
+  after insert or update or delete on public.sales
+  for each row execute function public.trg_sales_sync_parrainage();
+
+-- Trigger on shops: sync filleul shop name cleanly into parrainages
+create or replace function public.trg_shops_sync_parrainage()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.parrainages
+  set filleul_shop_id = new.id,
+      filleul_nom = coalesce(nullif(trim(new.name), ''), filleul_nom)
+  where filleul_id = new.owner_id;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_shops_sync_parrainage on public.shops;
+create trigger on_shops_sync_parrainage
+  after insert or update of name on public.shops
+  for each row execute function public.trg_shops_sync_parrainage();
+
+-- RPC: Ensure logged-in user has a 6-char referral_profile
+create or replace function public.ensure_my_referral_profile()
+returns public.referral_profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.referral_profiles;
+begin
+  if v_uid is null then
+    raise exception 'Connexion requise.';
+  end if;
+
+  select * into v_row from public.referral_profiles where user_id = v_uid;
+  if not found then
+    insert into public.referral_profiles (user_id, referral_code, type_compte)
+    values (v_uid, public.generate_referral_code_6(), 'normal')
+    on conflict (user_id) do nothing;
+    select * into v_row from public.referral_profiles where user_id = v_uid;
+  elsif v_row.referral_code like 'ZANDO-%' then
+    update public.referral_profiles
+    set referral_code = public.generate_referral_code_6(),
+        updated_at = now()
+    where user_id = v_uid
+    returning * into v_row;
+  end if;
+
+  return v_row;
+end;
+$$;
+
+grant execute on function public.ensure_my_referral_profile() to authenticated;
+
+-- RPC: Validate code existence without exposing any PII
 create or replace function public.validate_referral_code(p_code text)
 returns jsonb
 language plpgsql
@@ -384,39 +663,28 @@ set search_path = public
 as $$
 declare
   v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9_-]', '', 'g'));
-  v_ambassador record;
-  v_ref record;
+  v_found_code text;
 begin
-  if char_length(v_code) < 3 then
+  if char_length(v_code) < 3 or char_length(v_code) > 24 then
     return jsonb_build_object('valid', false);
   end if;
 
-  select full_name, custom_code into v_ambassador
-  from public.ambassador_profiles
-  where upper(custom_code) = v_code and status = 'active'
-  limit 1;
-
-  if found then
-    return jsonb_build_object(
-      'valid', true,
-      'code', v_ambassador.custom_code,
-      'is_ambassador', true,
-      'referrer_name', v_ambassador.full_name
-    );
-  end if;
-
-  select referral_code into v_ref
+  select referral_code into v_found_code
   from public.referral_profiles
   where upper(referral_code) = v_code
   limit 1;
 
   if found then
-    return jsonb_build_object(
-      'valid', true,
-      'code', v_ref.referral_code,
-      'is_ambassador', false,
-      'referrer_name', null
-    );
+    return jsonb_build_object('valid', true, 'code', v_found_code);
+  end if;
+
+  select custom_code into v_found_code
+  from public.ambassador_profiles
+  where upper(custom_code) = v_code and status = 'active'
+  limit 1;
+
+  if found then
+    return jsonb_build_object('valid', true, 'code', v_found_code);
   end if;
 
   return jsonb_build_object('valid', false);
@@ -425,11 +693,11 @@ $$;
 
 grant execute on function public.validate_referral_code(text) to anon, authenticated;
 
--- RPC: Atomic referral claim upon onboarding completion
+-- RPC: Claim parrain once at inscription (blocks nonexistent code, self-referral, duplicates)
 create or replace function public.claim_referral_code(
   p_code text,
-  p_shop_id uuid,
-  p_shop_name text,
+  p_shop_id uuid default null,
+  p_shop_name text default null,
   p_city text default 'Niamey'
 )
 returns jsonb
@@ -440,114 +708,109 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9_-]', '', 'g'));
-  v_referrer_id uuid;
+  v_parrain_id uuid;
   v_canonical_code text;
-  v_commission numeric := 0;
-  v_bonus_days integer := 30;
-  v_already uuid;
+  v_existing_parrain uuid;
+  v_shop_id uuid := p_shop_id;
+  v_shop_name text := nullif(trim(coalesce(p_shop_name, '')), '');
 begin
   if v_uid is null then
-    return jsonb_build_object('ok', false, 'error', 'not_authenticated');
-  end if;
-  if char_length(v_code) < 3 then
-    return jsonb_build_object('ok', false, 'error', 'invalid_code');
+    return jsonb_build_object('ok', false, 'error', 'Connexion requise.');
   end if;
 
-  select id into v_already from public.referrals where referred_user_id = v_uid limit 1;
-  if found then
-    return jsonb_build_object('ok', true, 'already_claimed', true);
+  if char_length(v_code) < 3 or char_length(v_code) > 24 then
+    return jsonb_build_object('ok', false, 'error', 'Code de parrainage invalide.');
   end if;
 
-  select user_id, custom_code, commission_per_shop_fcfa
-  into v_referrer_id, v_canonical_code, v_commission
-  from public.ambassador_profiles
-  where upper(custom_code) = v_code and status = 'active'
+  perform public.ensure_my_referral_profile();
+
+  -- Block duplicate parrain (only defined once per account)
+  select parrain_id into v_existing_parrain
+  from public.parrainages
+  where filleul_id = v_uid
   limit 1;
 
-  if v_referrer_id is null then
-    select user_id, referral_code
-    into v_referrer_id, v_canonical_code
-    from public.referral_profiles
-    where upper(referral_code) = v_code
+  if found then
+    return jsonb_build_object(
+      'ok', false,
+      'already_claimed', true,
+      'error', 'Un parrain est déjà enregistré pour ce compte.'
+    );
+  end if;
+
+  select user_id, referral_code
+  into v_parrain_id, v_canonical_code
+  from public.referral_profiles
+  where upper(referral_code) = v_code
+  limit 1;
+
+  if v_parrain_id is null then
+    select user_id, custom_code
+    into v_parrain_id, v_canonical_code
+    from public.ambassador_profiles
+    where upper(custom_code) = v_code and status = 'active'
     limit 1;
   end if;
 
-  if v_referrer_id is null then
-    return jsonb_build_object('ok', false, 'error', 'code_not_found');
+  if v_parrain_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'Ce code de parrainage n’existe pas. Vérifiez-le ou laissez le champ vide.'
+    );
   end if;
 
-  if v_referrer_id = v_uid then
-    return jsonb_build_object('ok', false, 'error', 'self_referral');
+  if v_parrain_id = v_uid then
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'Vous ne pouvez pas utiliser votre propre code de parrainage.'
+    );
   end if;
 
-  insert into public.referrals (
-    referrer_user_id,
-    referrer_code,
-    referred_user_id,
-    referred_shop_id,
-    referred_shop_name,
-    referred_city,
-    status,
-    referrer_reward_days,
-    commission_fcfa,
-    activated_at
+  if v_shop_id is null or v_shop_name is null then
+    select id, name into v_shop_id, v_shop_name
+    from public.shops
+    where owner_id = v_uid
+    order by created_at asc
+    limit 1;
+  end if;
+
+  insert into public.parrainages (
+    parrain_id,
+    filleul_id,
+    filleul_shop_id,
+    filleul_nom,
+    code_utilise,
+    statut,
+    ventes_count
   ) values (
-    v_referrer_id,
-    v_canonical_code,
+    v_parrain_id,
     v_uid,
-    p_shop_id,
-    coalesce(nullif(trim(p_shop_name), ''), 'Boutique'),
-    coalesce(nullif(trim(p_city), ''), 'Niamey'),
-    'shop_active',
-    v_bonus_days,
-    coalesce(v_commission, 0),
-    now()
+    v_shop_id,
+    coalesce(v_shop_name, 'Nouvelle boutique'),
+    v_canonical_code,
+    'inscrit',
+    0
   );
 
-  insert into public.referral_profiles (user_id, referral_code, pro_bonus_days, reward_balance_fcfa)
-  values (v_referrer_id, v_canonical_code, v_bonus_days, coalesce(v_commission, 0))
-  on conflict (user_id) do update
-    set pro_bonus_days = public.referral_profiles.pro_bonus_days + v_bonus_days,
-        reward_balance_fcfa = public.referral_profiles.reward_balance_fcfa + coalesce(v_commission, 0),
-        updated_at = now();
+  update public.referral_profiles
+  set referred_by_code = coalesce(referred_by_code, v_canonical_code),
+      referred_by_user_id = coalesce(referred_by_user_id, v_parrain_id),
+      updated_at = now()
+  where user_id = v_uid;
 
-  insert into public.referral_profiles (
-    user_id,
-    referral_code,
-    referred_by_code,
-    referred_by_user_id,
-    pro_bonus_days
-  )
-  values (
-    v_uid,
-    'ZANDO-' || upper(substr(replace(v_uid::text, '-', ''), 1, 6)),
-    v_canonical_code,
-    v_referrer_id,
-    14
-  )
-  on conflict (user_id) do update
-    set referred_by_code = coalesce(public.referral_profiles.referred_by_code, v_canonical_code),
-        referred_by_user_id = coalesce(public.referral_profiles.referred_by_user_id, v_referrer_id),
-        pro_bonus_days = greatest(public.referral_profiles.pro_bonus_days, 14),
-        updated_at = now();
+  perform public.evaluate_parrainage_for_user(v_uid);
 
   return jsonb_build_object(
     'ok', true,
-    'referrer_code', v_canonical_code,
-    'commission_fcfa', coalesce(v_commission, 0),
-    'welcome_bonus_days', 14
+    'code', v_canonical_code
   );
 end;
 $$;
 
 grant execute on function public.claim_referral_code(text, uuid, text, text) to authenticated;
 
--- RPC: Request payout safely from available ambassador balance
-create or replace function public.request_ambassador_payout(
-  p_amount numeric,
-  p_method text,
-  p_account text
-)
+-- RPC: Strict no-PII state for the logged-in merchant
+create or replace function public.get_my_referral_state()
 returns jsonb
 language plpgsql
 security definer
@@ -555,49 +818,239 @@ set search_path = public
 as $$
 declare
   v_uid uuid := auth.uid();
-  v_status text;
-  v_earned numeric := 0;
-  v_committed numeric := 0;
-  v_available numeric := 0;
+  v_profile public.referral_profiles;
+  v_parrainages jsonb;
+  v_monthly_rewards integer := 0;
 begin
   if v_uid is null then
-    return jsonb_build_object('ok', false, 'error', 'Session expirée.');
-  end if;
-  select status into v_status from public.ambassador_profiles where user_id = v_uid;
-  if v_status is distinct from 'active' then
-    return jsonb_build_object('ok', false, 'error', 'Compte ambassadeur non actif.');
-  end if;
-  if p_amount is null or p_amount < 1000 then
-    return jsonb_build_object('ok', false, 'error', 'Montant minimum de retrait : 1 000 FCFA.');
+    raise exception 'Connexion requise.';
   end if;
 
-  select coalesce(reward_balance_fcfa, 0) into v_earned
-  from public.referral_profiles where user_id = v_uid;
-  select coalesce(sum(amount_fcfa), 0) into v_committed
-  from public.ambassador_payouts
-  where ambassador_user_id = v_uid and status in ('pending', 'paid');
+  v_profile := public.ensure_my_referral_profile();
 
-  v_available := coalesce(v_earned, 0) - coalesce(v_committed, 0);
-  if p_amount > v_available then
-    return jsonb_build_object('ok', false, 'error', 'Solde disponible insuffisant.');
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', p.id,
+        'filleul_nom', p.filleul_nom,
+        'statut', p.statut,
+        'ventes_count', p.ventes_count,
+        'date_creation', p.date_creation,
+        'date_activation', p.date_activation,
+        'notifie_parrain', p.notifie_parrain
+      )
+      order by p.date_creation desc
+    ),
+    '[]'::jsonb
+  )
+  into v_parrainages
+  from public.parrainages p
+  where p.parrain_id = v_uid;
+
+  select count(*)::integer into v_monthly_rewards
+  from public.parrainages
+  where parrain_id = v_uid
+    and statut = 'récompensé'
+    and date_activation >= date_trunc('month', now());
+
+  return jsonb_build_object(
+    'profile', jsonb_build_object(
+      'user_id', v_profile.user_id,
+      'referral_code', v_profile.referral_code,
+      'type_compte', v_profile.type_compte,
+      'premium_jusqu_au', v_profile.premium_jusqu_au,
+      'referred_by_code', v_profile.referred_by_code,
+      'pro_bonus_days', v_profile.pro_bonus_days,
+      'reward_balance_fcfa', v_profile.reward_balance_fcfa,
+      'created_at', v_profile.created_at
+    ),
+    'parrainages', v_parrainages,
+    'monthly_rewards_used', v_monthly_rewards,
+    'is_admin', public.is_zando_admin()
+  );
+end;
+$$;
+
+grant execute on function public.get_my_referral_state() to authenticated;
+
+-- RPC: Mark activation notifications as read by parrain
+create or replace function public.mark_referral_notifications_seen()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    return;
+  end if;
+  update public.parrainages
+  set notifie_parrain = true
+  where parrain_id = auth.uid()
+    and statut in ('actif', 'récompensé')
+    and notifie_parrain = false;
+end;
+$$;
+
+grant execute on function public.mark_referral_notifications_seen() to authenticated;
+
+-- RPC: Ambassador "Mes boutiques" (active = at least 10 sales, no personal PII)
+create or replace function public.get_my_ambassador_shops()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_type text;
+  v_rows jsonb;
+begin
+  if v_uid is null then
+    raise exception 'Connexion requise.';
   end if;
 
-  insert into public.ambassador_payouts (ambassador_user_id, amount_fcfa, payout_method, payout_account)
-  values (v_uid, p_amount, p_method, trim(p_account));
+  select type_compte into v_type
+  from public.referral_profiles
+  where user_id = v_uid;
+
+  if v_type is distinct from 'ambassadeur' and not public.is_zando_admin() then
+    return jsonb_build_object('ok', false, 'error', 'Compte ambassadeur requis.', 'shops', '[]'::jsonb);
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', p.id,
+        'shop_name', p.filleul_nom,
+        'ventes_count', p.ventes_count,
+        'is_active_10', (p.ventes_count >= 10),
+        'statut', p.statut,
+        'date_creation', p.date_creation,
+        'date_activation', p.date_activation
+      )
+      order by p.date_creation desc
+    ),
+    '[]'::jsonb
+  )
+  into v_rows
+  from public.parrainages p
+  where p.parrain_id = v_uid;
+
+  return jsonb_build_object('ok', true, 'shops', v_rows);
+end;
+$$;
+
+grant execute on function public.get_my_ambassador_shops() to authenticated;
+
+-- RPC: Admin weekly leaderboard + account list (restricted strictly to admin_emails)
+create or replace function public.admin_get_ambassadors_dashboard()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_week_start timestamptz := date_trunc('week', now());
+  v_accounts jsonb;
+begin
+  if not public.is_zando_admin() then
+    return jsonb_build_object('ok', false, 'error', 'Accès réservé à l’administrateur.');
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'user_id', rp.user_id,
+        'email', coalesce(u.email, ''),
+        'shop_name', coalesce((
+          select sh.name from public.shops sh
+          where sh.owner_id = rp.user_id
+          order by sh.created_at asc limit 1
+        ), 'Sans boutique'),
+        'referral_code', rp.referral_code,
+        'type_compte', rp.type_compte,
+        'total_inscribed', coalesce((
+          select count(*)::integer from public.parrainages p where p.parrain_id = rp.user_id
+        ), 0),
+        'total_active_10', coalesce((
+          select count(*)::integer from public.parrainages p
+          where p.parrain_id = rp.user_id and p.ventes_count >= 10
+        ), 0),
+        'weekly_inscribed', coalesce((
+          select count(*)::integer from public.parrainages p
+          where p.parrain_id = rp.user_id and p.date_creation >= v_week_start
+        ), 0),
+        'weekly_active_10', coalesce((
+          select count(*)::integer from public.parrainages p
+          where p.parrain_id = rp.user_id
+            and p.ventes_count >= 10
+            and coalesce(p.date_activation, p.date_creation) >= v_week_start
+        ), 0),
+        'last_activity_at', coalesce((
+          select max(coalesce(p.date_activation, p.date_creation))
+          from public.parrainages p
+          where p.parrain_id = rp.user_id
+        ), rp.created_at)
+      )
+      order by
+        (rp.type_compte = 'ambassadeur') desc,
+        coalesce((
+          select count(*)::integer from public.parrainages p
+          where p.parrain_id = rp.user_id
+            and p.ventes_count >= 10
+            and coalesce(p.date_activation, p.date_creation) >= v_week_start
+        ), 0) desc,
+        rp.created_at desc
+    ),
+    '[]'::jsonb
+  )
+  into v_accounts
+  from public.referral_profiles rp
+  join auth.users u on u.id = rp.user_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'week_start', v_week_start,
+    'accounts', v_accounts
+  );
+end;
+$$;
+
+grant execute on function public.admin_get_ambassadors_dashboard() to authenticated;
+
+-- RPC: Admin sets type_compte ('normal' | 'ambassadeur')
+create or replace function public.admin_set_account_type(
+  p_user_id uuid,
+  p_type text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_zando_admin() then
+    return jsonb_build_object('ok', false, 'error', 'Accès administrateur requis.');
+  end if;
+  if p_type not in ('normal', 'ambassadeur') then
+    return jsonb_build_object('ok', false, 'error', 'Type de compte invalide.');
+  end if;
+
+  update public.referral_profiles
+  set type_compte = p_type,
+      updated_at = now()
+  where user_id = p_user_id;
 
   return jsonb_build_object('ok', true);
 end;
 $$;
 
-grant execute on function public.request_ambassador_payout(numeric, text, text) to authenticated;
+grant execute on function public.admin_set_account_type(uuid, text) to authenticated;
 
--- RPC: Admin actions (founder accounts in admin_emails only)
-create or replace function public.admin_review_ambassador(
-  p_user_id uuid,
-  p_status text,
-  p_commission numeric default 1000,
-  p_revshare numeric default 20,
-  p_tier text default 'terrain'
+create or replace function public.admin_set_account_type_by_email(
+  p_email text,
+  p_type text
 )
 returns jsonb
 language plpgsql
@@ -605,58 +1058,35 @@ security definer
 set search_path = public
 as $$
 declare
-  v_code text;
+  v_uid uuid;
 begin
   if not public.is_zando_admin() then
     return jsonb_build_object('ok', false, 'error', 'Accès administrateur requis.');
   end if;
-
-  update public.ambassador_profiles
-  set status = p_status,
-      commission_per_shop_fcfa = greatest(0, coalesce(p_commission, 1000)),
-      pro_revshare_percent = greatest(0, least(50, coalesce(p_revshare, 20))),
-      tier = coalesce(p_tier, 'terrain'),
-      approved_at = case when p_status = 'active' then coalesce(approved_at, now()) else approved_at end
-  where user_id = p_user_id
-  returning custom_code into v_code;
-
-  if p_status = 'active' and v_code is not null then
-    insert into public.referral_profiles (user_id, referral_code)
-    values (p_user_id, v_code)
-    on conflict (user_id) do update
-      set referral_code = v_code,
-          updated_at = now();
+  if p_type not in ('normal', 'ambassadeur') then
+    return jsonb_build_object('ok', false, 'error', 'Type de compte invalide.');
   end if;
+
+  select id into v_uid
+  from auth.users
+  where lower(email) = lower(trim(coalesce(p_email, '')))
+  limit 1;
+
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Aucun compte trouvé avec cet e-mail.');
+  end if;
+
+  insert into public.referral_profiles (user_id, referral_code, type_compte)
+  values (v_uid, public.generate_referral_code_6(), p_type)
+  on conflict (user_id) do update
+    set type_compte = p_type,
+        updated_at = now();
 
   return jsonb_build_object('ok', true);
 end;
 $$;
 
-grant execute on function public.admin_review_ambassador(uuid, text, numeric, numeric, text) to authenticated;
+grant execute on function public.admin_set_account_type_by_email(text, text) to authenticated;
 
-create or replace function public.admin_mark_payout_paid(
-  p_payout_id uuid,
-  p_status text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if not public.is_zando_admin() then
-    return jsonb_build_object('ok', false, 'error', 'Accès administrateur requis.');
-  end if;
-
-  update public.ambassador_payouts
-  set status = p_status,
-      paid_at = case when p_status = 'paid' then now() else null end
-  where id = p_payout_id;
-
-  return jsonb_build_object('ok', true);
-end;
-$$;
-
-grant execute on function public.admin_mark_payout_paid(uuid, text) to authenticated;
 
 

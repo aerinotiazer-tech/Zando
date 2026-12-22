@@ -291,7 +291,7 @@ export function ChatSheet({
   }, []);
 
   const handleSpeakToggle = useCallback(
-    (msgId: string, text: string) => {
+    (msgId: string, text: string, lang?: 'fr' | 'ha' | 'dje') => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
         return;
       }
@@ -302,7 +302,18 @@ export function ChatSheet({
       }
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'fr-FR';
+      const voices = window.speechSynthesis.getVoices?.() ?? [];
+      if (lang === 'ha') {
+        const haVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ha'));
+        if (haVoice) {
+          utterance.voice = haVoice;
+          utterance.lang = haVoice.lang;
+        } else {
+          utterance.lang = 'fr-FR';
+        }
+      } else {
+        utterance.lang = 'fr-FR';
+      }
       utterance.rate = 1.02;
       utterance.onend = () => setSpeakingMsgId(null);
       utterance.onerror = () => setSpeakingMsgId(null);
@@ -567,7 +578,7 @@ export function ChatSheet({
         } else {
           const cardKind = detectRelevantDataCard(
             aiData.transcript || displayText,
-            aiData.answer || ''
+            ''
           );
           const cardTitleMap: Record<ChatDataCard['kind'], string> = {
             debts: 'Dettes en cours',
@@ -1484,7 +1495,9 @@ export function ChatSheet({
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-[#171715]/[0.06] pt-2">
                       <button
                         type="button"
-                        onClick={() => handleSpeakToggle(msg.id, msg.text)}
+                        onClick={() =>
+                          handleSpeakToggle(msg.id, msg.text, msg.aiResponse?.language)
+                        }
                         className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
                           speakingMsgId === msg.id
                             ? 'bg-[#3D7A3E] text-white'

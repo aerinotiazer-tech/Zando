@@ -481,25 +481,29 @@ export function computeRestockPlan(products: Product[]): {
 
 export function detectRelevantDataCard(
   questionText: string,
-  answerText: string
+  _answerText = ''
 ): 'debts' | 'profit' | 'stock' | 'top_products' | 'daily_summary' | 'restock_plan' | null {
-  const combined = normalizeText(`${questionText} ${answerText}`);
-  if (/\b(commander|commande|reappro|reapprovisionn|fournisseur|courses|ravitaill)\b/.test(combined)) {
+  // Intentionally inspect ONLY the user's question/transcript — never the assistant's reply —
+  // so generic disclaimers like "ventes, dettes, stocks et bilans" don't pop up spurious cards.
+  void _answerText;
+  const q = normalizeText(questionText);
+  if (!q) return null;
+  if (/\b(commander|commande|reappro|reapprovisionn|fournisseur|courses|ravitaill)\b/.test(q)) {
     return 'restock_plan';
   }
-  if (/\b(bilan|resume du jour|journee|cloture|soir|aujourd hui)\b/.test(combined) && /\b(vente|caisse|bilan|jour|resume|cloture|soir)\b/.test(combined)) {
+  if (/\b(bilan|resume du jour|journee|cloture|soir|aujourd hui|lissafi)\b/.test(q) && /\b(vente|caisse|bilan|jour|resume|cloture|soir|lissafi|shago|bitikoo)\b/.test(q)) {
     return 'daily_summary';
   }
-  if (/\b(meilleur|meilleures|top|plus vendu|plus vendus|rapporte le plus|best)\b/.test(combined)) {
+  if (/\b(meilleur|meilleures|top|plus vendu|plus vendus|rapporte le plus|best)\b/.test(q)) {
     return 'top_products';
   }
-  if (/\b(dette|dettes|doit|doivent|credit|impaye|rappeler|debiteur)\b/.test(combined)) {
+  if (/\b(dette|dettes|doit|doivent|credit|impaye|rappeler|debiteur|bashi|bashin|garaw)\b/.test(q)) {
     return 'debts';
   }
-  if (/\b(stock|rupture|bas|manque|epuise|alerte)\b/.test(combined)) {
+  if (/\b(stock|rupture|bas|manque|epuise|alerte|kaya|kayan|jinay)\b/.test(q)) {
     return 'stock';
   }
-  if (/\b(benefice|gagne|gagner|profit|marge|depense|semaine|recette)\b/.test(combined)) {
+  if (/\b(benefice|gagne|gagner|profit|marge|depense|semaine|recette|riba|riiba)\b/.test(q)) {
     return 'profit';
   }
   return null;

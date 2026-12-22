@@ -197,6 +197,7 @@ export interface AIAction {
 
 export interface AIResponse {
   intent: 'record' | 'question' | 'unclear';
+  language?: 'fr' | 'ha' | 'dje';
   transcript: string;
   actions: AIAction[];
   answer: string;

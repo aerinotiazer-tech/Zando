@@ -318,6 +318,22 @@ test('detectRelevantDataCard routes new AI intents to the right live card', () =
   assert.equal(detectRelevantDataCard('Bonjour comment vas-tu', ''), null);
 });
 
+test('detectRelevantDataCard ignores assistant boilerplate and supports Hausa/Zarma queries', () => {
+  // Exact screenshot regression: "En haussa" + boilerplate mentioning "dettes, stocks et bilans"
+  assert.equal(
+    detectRelevantDataCard(
+      'En haussa',
+      'Je comprends un peu le haussa, mais je peux vous aider surtout en français simple pour vos ventes, dettes, stocks et bilans.'
+    ),
+    null
+  );
+  assert.equal(detectRelevantDataCard('Merci.', 'Comment puis-je vous aider ?'), null);
+  assert.equal(detectRelevantDataCard('Nawa ne bashin da ake bi na?', ''), 'debts');
+  assert.equal(detectRelevantDataCard('Garaw wala ay gonda?', ''), 'debts');
+  assert.equal(detectRelevantDataCard('Yaya riba ta wannan mako?', ''), 'profit');
+  assert.equal(detectRelevantDataCard('Kayan da suka kusa karewa', ''), 'stock');
+});
+
 test('onboardingMeta label helpers return readable French labels and safe fallbacks', () => {
   assert.equal(getBusinessTypeLabel('epicerie'), 'Épicerie / alimentation');
   assert.equal(getBusinessTypeLabel(undefined), 'Commerce général');

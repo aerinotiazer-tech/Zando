@@ -195,6 +195,59 @@ export interface AIAction {
   alert_threshold?: number | null; // Used when type === 'product'
 }
 
+export type PlanId = 'free' | 'plus' | 'pro';
+export type BillingPeriod = 'monthly' | 'annual';
+export type PaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface QuotaInfo {
+  periodKey: string;
+  used: number;
+  limit: number;
+  enforced: boolean;
+}
+
+export interface PaymentRequest {
+  id: string;
+  userId?: string;
+  userEmail?: string;
+  shopName?: string;
+  referenceCode?: string;
+  plan: 'plus' | 'pro';
+  billingPeriod: BillingPeriod;
+  amountFcfa: number;
+  isPioneerPrice?: boolean;
+  transactionId: string;
+  status: PaymentStatus;
+  adminNote?: string;
+  reviewedAt?: string | null;
+  createdAt: string;
+}
+
+export interface SubscriptionStatus {
+  plan: PlanId;
+  storedPlan: PlanId;
+  expired: boolean;
+  planExpiresAt: string | null;
+  isPioneer: boolean;
+  pioneerNumber: number | null;
+  referenceCode: string;
+  referralBonusDays: number;
+  shopCount: number;
+  quota: QuotaInfo;
+  freeLimitEffectiveAt: string;
+  airtelMoneyNumber: string;
+  supportWhatsappNumber: string;
+  latestPayment: PaymentRequest | null;
+  isAdmin: boolean;
+}
+
+export interface ShopEmployee {
+  userId: string;
+  email: string;
+  role: string;
+  createdAt: string;
+}
+
 export interface AIResponse {
   intent: 'record' | 'question' | 'unclear';
   language?: 'fr' | 'ha' | 'dje';
@@ -202,6 +255,7 @@ export interface AIResponse {
   actions: AIAction[];
   answer: string;
   needs_clarification: string | null;
+  quota?: QuotaInfo;
   meta?: {
     provider?: 'gemini' | 'groq' | null;
     transcriptionProvider?: 'groq-whisper' | 'gemini' | null;

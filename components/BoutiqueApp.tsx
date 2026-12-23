@@ -35,14 +35,26 @@ import type {
   MultiSaleInput,
   OnboardingProfile,
   Product,
+  QuotaInfo,
   ReferralRecord,
   ShopDataSnapshot,
   ShopSummary,
+  SubscriptionStatus,
   TabId,
 } from '@/types/shop';
+import {
+  canCreateAdditionalShop,
+  formatFrenchShortDate,
+  getPlanLabel,
+  isTransitionBannerVisible,
+} from '@/lib/billingLogic';
+import {
+  buildExcelWorkbookXml,
+  buildShopReportPdfBytes,
+} from '@/lib/exportPro';
 import { dataLayer } from '@/lib/dataLayer';
 import { isSupabaseConfigured } from '@/lib/supabase';
-import { supabaseSync } from '@/lib/supabaseSync';
+import { readCachedSubscription, supabaseSync } from '@/lib/supabaseSync';
 import {
   aggregateUnpaidDebts,
   formatFCFA,
@@ -133,6 +145,9 @@ export function BoutiqueApp() {
     ReferralRecord[]
   >([]);
   const [selfRefNotice, setSelfRefNotice] = useState('');
+  const [subscription, setSubscription] = useState<SubscriptionStatus | null>(
+    () => readCachedSubscription()
+  );
 
   const syncCloudIfActive = useCallback(
     (snapshot: ShopDataSnapshot) => {
@@ -218,6 +233,24 @@ export function BoutiqueApp() {
     const hydrateRemoteAccount = async (authUser: AuthUserProfile) => {
       if (cancelled) return;
       setUser(authUser);
+
+      // Offline boot: keep the logged-in user inside the workspace with cached local data.
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const localShops = dataLayer.getShops();
+        const localSnap = dataLayer.getSnapshot();
+        setShops(localShops);
+        setData(localSnap);
+        const cachedSub = readCachedSubscription(authUser.id);
+        if (cachedSub) {
+          setSubscription(cachedSub);
+          setIsAdminAccount(cachedSub.isAdmin);
+        }
+        setSyncState('offline');
+        setRemoteShopsLoaded(true);
+        setAuthChecked(true);
+        return;
+      }
+
       setSyncState('syncing');
       try {
         const remoteShops = await supabaseSync.listShops();
@@ -252,10 +285,16 @@ export function BoutiqueApp() {
           setSyncState('synced');
         }
 
-        const refHub = await supabaseSync.getReferralHubState(authUser.id);
+        const [refHub, subStatus] = await Promise.all([
+          supabaseSync.getReferralHubState(authUser.id),
+          supabaseSync.getSubscriptionStatus(authUser.id),
+        ]);
         if (!cancelled) {
+          if (subStatus) {
+            setSubscription(subStatus);
+          }
           setIsAmbassadorAccount(refHub.profile.typeCompte === 'ambassadeur');
-          setIsAdminAccount(refHub.isAdmin);
+          setIsAdminAccount(refHub.isAdmin || Boolean(subStatus?.isAdmin));
           setUnreadActivatedReferrals(
             refHub.referrals.filter(
               (r) =>
@@ -273,6 +312,19 @@ export function BoutiqueApp() {
               'Vous ne pouvez pas utiliser votre propre code de parrainage.'
             );
           }
+        }
+      } catch {
+        // Network error during hydration: fall back cleanly to cached local shop data.
+        if (!cancelled) {
+          const localShops = dataLayer.getShops();
+          if (localShops.length > 0) setShops(localShops);
+          setData(dataLayer.getSnapshot());
+          const cachedSub = readCachedSubscription(authUser.id);
+          if (cachedSub) {
+            setSubscription(cachedSub);
+            setIsAdminAccount(cachedSub.isAdmin);
+          }
+          setSyncState(navigator.onLine ? 'error' : 'offline');
         }
       } finally {
         if (!cancelled) {
@@ -526,6 +578,12 @@ export function BoutiqueApp() {
     city: string;
     phone?: string;
   }) => {
+    const activePlan = subscription?.plan ?? data.settings.plan ?? 'free';
+    if (!canCreateAdditionalShop(activePlan, shops.length)) {
+      throw new Error(
+        'Plusieurs boutiques sont incluses dans l’offre Pro. Passe à Pro depuis la page Tarifs pour ajouter un autre point de vente.'
+      );
+    }
     if (isSupabaseConfigured() && user) {
       setSyncState('syncing');
       const { shop: created, error } = await supabaseSync.createShopStrict(
@@ -733,6 +791,36 @@ export function BoutiqueApp() {
     );
   };
 
+  const handleExportExcel = () => {
+    const xml = buildExcelWorkbookXml(data);
+    downloadBlob(
+      xml,
+      `zando-rapport-${new Date().toISOString().slice(0, 10)}.xls`,
+      'application/vnd.ms-excel;charset=utf-8'
+    );
+  };
+
+  const handleExportPdf = () => {
+    const bytes = buildShopReportPdfBytes(data);
+    const buffer = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength
+    ) as ArrayBuffer;
+    const blob = new Blob([buffer], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `zando-rapport-${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleQuotaUpdate = useCallback((quota: QuotaInfo) => {
+    setSubscription((prev) => (prev ? { ...prev, quota } : prev));
+  }, []);
+
   const handleResetAll = () => {
     dataLayer.resetAllData();
     window.localStorage.removeItem('zando_entered_app_v1');
@@ -831,7 +919,7 @@ export function BoutiqueApp() {
                 </span>
               </Link>
               <span className="font-mono text-[10.5px] font-medium text-[#8f8d87]">
-                {data.settings.plan === 'pro' ? 'Pro' : 'Gratuit'}
+                {getPlanLabel(subscription?.plan ?? data.settings.plan ?? 'free')}
               </span>
             </div>
 
@@ -965,13 +1053,22 @@ export function BoutiqueApp() {
               </Link>
             )}
             {isAdminAccount && (
-              <Link
-                to="/admin/ambassadeurs"
-                className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-[#3D7A3E]" />
-                <span>Admin ambassadeurs</span>
-              </Link>
+              <>
+                <Link
+                  to="/admin/abonnements"
+                  className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                  <span>Admin paiements</span>
+                </Link>
+                <Link
+                  to="/admin/ambassadeurs"
+                  className="flex min-h-[36px] w-full items-center gap-2 rounded-lg px-3 text-[12.5px] font-medium text-[#6b6963] transition hover:bg-[#f7f6f3] hover:text-[#23221f]"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                  <span>Admin ambassadeurs</span>
+                </Link>
+              </>
             )}
             <Link
               to="/installer"
@@ -1010,6 +1107,27 @@ export function BoutiqueApp() {
               <span>Hors ligne — vos données restent enregistrées sur cet appareil</span>
             </div>
           )}
+
+          {/* 30-day Transition Announcement Banner before Free AI Limit enforcement */}
+          {subscription &&
+            subscription.plan === 'free' &&
+            isTransitionBannerVisible(subscription.freeLimitEffectiveAt).visible && (
+              <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#3D7A3E]/25 bg-[#eff4ee] px-4 py-2.5 text-[12.5px] text-[#2f6030] lg:mx-0 lg:mt-0 lg:mb-3">
+                <p className="min-w-0 flex-1 font-medium">
+                  À partir du{' '}
+                  <strong>
+                    {formatFrenchShortDate(subscription.freeLimitEffectiveAt)}
+                  </strong>
+                  , l&apos;offre Gratuit inclura 30 saisies vocales/mois. La saisie manuelle reste illimitée et tes données ne sont jamais bloquées.
+                </p>
+                <Link
+                  to="/tarifs"
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-[#2f6030]"
+                >
+                  Voir les offres
+                </Link>
+              </div>
+            )}
 
           {/* PWA Install / Update Banner */}
           {(pwa.needRefresh ||
@@ -1242,6 +1360,8 @@ export function BoutiqueApp() {
           startVoiceTrigger={voiceTrigger}
           pendingPrompt={pendingPrompt}
           shopData={data}
+          subscription={subscription}
+          onQuotaUpdate={handleQuotaUpdate}
           onClose={() => setChatOpen(false)}
           onConfirmActions={handleConfirmAIActions}
           onQueueChange={handleQueueChange}
@@ -1290,12 +1410,15 @@ export function BoutiqueApp() {
           shopCount={Math.max(1, shops.length)}
           shops={shops}
           activeShopId={activeShopId}
+          subscription={subscription}
           onSelectShop={handleSelectShop}
           onClose={() => setSettingsOpen(false)}
           onSaveShopSettings={handleSaveShopSettings}
           onOpenShopSwitcher={() => setSwitcherOpen(true)}
           onExportData={handleExportData}
           onExportCsv={handleExportCsv}
+          onExportPdf={handleExportPdf}
+          onExportExcel={handleExportExcel}
           onResetAll={handleResetAll}
           onSignOut={isSupabaseConfigured() && user ? () => void handleSignOut() : undefined}
           onDeleteAccount={handleDeleteAccount}

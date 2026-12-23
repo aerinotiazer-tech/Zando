@@ -1217,6 +1217,9 @@ begin
     raise exception 'Authentification requise.';
   end if;
 
+  delete from public.subscription_payments where user_id = v_uid;
+  delete from public.ai_quota_usage where user_id = v_uid;
+  delete from public.subscription_profiles where user_id = v_uid;
   delete from public.parrainages where parrain_id = v_uid or filleul_id = v_uid;
   delete from public.ambassador_payouts where ambassador_user_id = v_uid;
   delete from public.ambassador_profiles where user_id = v_uid;
@@ -1232,3 +1235,820 @@ $$;
 
 revoke all on function public.delete_my_data() from public;
 grant execute on function public.delete_my_data() to authenticated;
+
+-- ============================================================================
+-- 16. Subscriptions (Gratuit / Plus / Pro), Pioneers, Atomic Quota & Airtel Money
+-- ============================================================================
+
+create table if not exists public.app_billing_config (
+  id integer primary key check (id = 1),
+  free_limit_effective_at timestamptz not null default '2027-01-22T00:00:00Z',
+  airtel_money_number text not null default '+227 88 27 00 88',
+  support_whatsapp_number text not null default '+227 88 27 00 88, +261 32 62 036 21',
+  pioneer_cap integer not null default 100,
+  updated_at timestamptz not null default now()
+);
+
+insert into public.app_billing_config (id, free_limit_effective_at, airtel_money_number, support_whatsapp_number, pioneer_cap)
+values (1, '2027-01-22T00:00:00Z', '+227 88 27 00 88', '+227 88 27 00 88, +261 32 62 036 21', 100)
+on conflict (id) do nothing;
+
+alter table public.app_billing_config enable row level security;
+drop policy if exists "billing_config_select_auth" on public.app_billing_config;
+create policy "billing_config_select_auth" on public.app_billing_config
+  for select to authenticated, anon using (true);
+
+create sequence if not exists public.zando_pioneer_seq start 1 increment 1 minvalue 1;
+
+create table if not exists public.subscription_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  plan text not null default 'free' check (plan in ('free', 'plus', 'pro')),
+  plan_expires_at timestamptz,
+  is_pioneer boolean not null default false,
+  pioneer_number integer unique,
+  reference_code text not null unique,
+  referral_days_applied integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.subscription_profiles enable row level security;
+-- Read-only for the owner. Zero client INSERT/UPDATE/DELETE policies!
+drop policy if exists "sub_profiles_select_own" on public.subscription_profiles;
+create policy "sub_profiles_select_own" on public.subscription_profiles
+  for select using (user_id = auth.uid());
+
+create table if not exists public.ai_quota_usage (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  period_key text not null, -- YYYY-MM (UTC)
+  used_count integer not null default 0 check (used_count >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, period_key)
+);
+
+alter table public.ai_quota_usage enable row level security;
+-- Read-only for the owner. Only server/SECURITY DEFINER RPCs can increment.
+drop policy if exists "ai_quota_select_own" on public.ai_quota_usage;
+create policy "ai_quota_select_own" on public.ai_quota_usage
+  for select using (user_id = auth.uid());
+
+create table if not exists public.subscription_payments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  user_email text not null default '',
+  shop_name text not null default '',
+  reference_code text not null,
+  plan text not null check (plan in ('plus', 'pro')),
+  billing_period text not null check (billing_period in ('monthly', 'annual')),
+  amount_fcfa integer not null check (amount_fcfa > 0),
+  is_pioneer_price boolean not null default false,
+  transaction_id text not null,
+  transaction_id_norm text not null unique,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  admin_note text not null default '',
+  reviewed_by uuid references auth.users(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_sub_payments_user on public.subscription_payments(user_id, created_at desc);
+create index if not exists idx_sub_payments_status on public.subscription_payments(status, created_at desc);
+
+alter table public.subscription_payments enable row level security;
+drop policy if exists "sub_payments_select_own" on public.subscription_payments;
+create policy "sub_payments_select_own" on public.subscription_payments
+  for select using (user_id = auth.uid() or public.is_zando_admin());
+-- Zero client INSERT/UPDATE/DELETE policies! Use submit_airtel_payment & admin_review_payment RPCs.
+
+-- Helper: unique Zando payment reference (ZDO-XXXXXX)
+create or replace function public.generate_zando_reference()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_ref text;
+  v_exists boolean;
+begin
+  loop
+    v_ref := 'ZDO-' || public.generate_referral_code_6();
+    select exists(
+      select 1 from public.subscription_profiles where reference_code = v_ref
+    ) into v_exists;
+    exit when not v_exists;
+  end loop;
+  return v_ref;
+end;
+$$;
+
+-- Helper: compute server-side exact FCFA price
+create or replace function public.compute_plan_price_fcfa(
+  p_plan text,
+  p_period text,
+  p_is_pioneer boolean
+)
+returns integer
+language sql
+immutable
+as $$
+  select case
+    when p_plan = 'plus' and p_period = 'monthly' then case when p_is_pioneer then 700 else 1000 end
+    when p_plan = 'plus' and p_period = 'annual'  then case when p_is_pioneer then 7000 else 10000 end
+    when p_plan = 'pro'  and p_period = 'monthly' then case when p_is_pioneer then 1750 else 2500 end
+    when p_plan = 'pro'  and p_period = 'annual'  then case when p_is_pioneer then 17500 else 25000 end
+    else 0
+  end;
+$$;
+
+-- Helper: ensure subscription profile exists (atomically assigns pioneer rank <= 100 with 180d Plus)
+create or replace function public.ensure_subscription_profile(p_user_id uuid)
+returns public.subscription_profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_row public.subscription_profiles;
+  v_rank integer;
+  v_cap integer;
+  v_ref_bonus integer;
+  v_expires timestamptz;
+  v_plan text;
+begin
+  if p_user_id is null then
+    raise exception 'Utilisateur requis.';
+  end if;
+
+  select * into v_row from public.subscription_profiles where user_id = p_user_id;
+  if found then
+    return v_row;
+  end if;
+
+  -- Serialize pioneer allocation across concurrent signups
+  perform pg_advisory_xact_lock(90210100);
+
+  select * into v_row from public.subscription_profiles where user_id = p_user_id;
+  if found then
+    return v_row;
+  end if;
+
+  select pioneer_cap into v_cap from public.app_billing_config where id = 1;
+  v_cap := coalesce(v_cap, 100);
+
+  select count(*)::integer into v_rank
+  from public.subscription_profiles
+  where is_pioneer = true;
+
+  select coalesce(pro_bonus_days, 0) into v_ref_bonus
+  from public.referral_profiles
+  where user_id = p_user_id;
+  v_ref_bonus := coalesce(v_ref_bonus, 0);
+
+  if v_rank < v_cap then
+    v_rank := v_rank + 1;
+    v_plan := 'plus';
+    v_expires := now() + interval '180 days' + make_interval(days => v_ref_bonus);
+
+    insert into public.subscription_profiles (
+      user_id, plan, plan_expires_at, is_pioneer, pioneer_number, reference_code, referral_days_applied
+    )
+    values (
+      p_user_id, v_plan, v_expires, true, v_rank, public.generate_zando_reference(), v_ref_bonus
+    )
+    returning * into v_row;
+  else
+    if v_ref_bonus > 0 then
+      v_plan := 'plus';
+      v_expires := now() + make_interval(days => v_ref_bonus);
+    else
+      v_plan := 'free';
+      v_expires := null;
+    end if;
+
+    insert into public.subscription_profiles (
+      user_id, plan, plan_expires_at, is_pioneer, pioneer_number, reference_code, referral_days_applied
+    )
+    values (
+      p_user_id, v_plan, v_expires, false, null, public.generate_zando_reference(), v_ref_bonus
+    )
+    returning * into v_row;
+  end if;
+
+  return v_row;
+end;
+$$;
+
+-- Trigger: automatically stack referral bonus days (+30j par filleul actif) onto subscription expiry
+create or replace function public.stack_referral_bonus_on_subscription()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_delta integer;
+  v_sub public.subscription_profiles;
+begin
+  v_delta := greatest(0, coalesce(new.pro_bonus_days, 0) - coalesce(old.pro_bonus_days, 0));
+  if v_delta <= 0 then
+    return new;
+  end if;
+
+  v_sub := public.ensure_subscription_profile(new.user_id);
+
+  update public.subscription_profiles
+  set plan = case when plan = 'free' then 'plus' else plan end,
+      plan_expires_at = greatest(coalesce(plan_expires_at, now()), now()) + make_interval(days => v_delta),
+      referral_days_applied = greatest(referral_days_applied, coalesce(new.pro_bonus_days, 0)),
+      updated_at = now()
+  where user_id = new.user_id;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_stack_referral_bonus_on_subscription on public.referral_profiles;
+create trigger trg_stack_referral_bonus_on_subscription
+  after update of pro_bonus_days on public.referral_profiles
+  for each row execute function public.stack_referral_bonus_on_subscription();
+
+-- Helper: sync referral_days_applied if bonus was accrued before trigger existed
+create or replace function public.sync_referral_days_to_subscription(p_user_id uuid)
+returns public.subscription_profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_sub public.subscription_profiles;
+  v_bonus integer;
+  v_diff integer;
+begin
+  v_sub := public.ensure_subscription_profile(p_user_id);
+  select coalesce(pro_bonus_days, 0) into v_bonus
+  from public.referral_profiles where user_id = p_user_id;
+  v_bonus := coalesce(v_bonus, 0);
+  v_diff := v_bonus - coalesce(v_sub.referral_days_applied, 0);
+
+  if v_diff > 0 then
+    update public.subscription_profiles
+    set plan = case when plan = 'free' then 'plus' else plan end,
+        plan_expires_at = greatest(coalesce(plan_expires_at, now()), now()) + make_interval(days => v_diff),
+        referral_days_applied = v_bonus,
+        updated_at = now()
+    where user_id = p_user_id
+    returning * into v_sub;
+  end if;
+
+  return v_sub;
+end;
+$$;
+
+-- RPC: Read current authenticated user's effective subscription, quota, transition date & pending payment
+create or replace function public.get_my_subscription_status()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_sub public.subscription_profiles;
+  v_cfg public.app_billing_config;
+  v_period_key text := to_char(now() at time zone 'UTC', 'YYYY-MM');
+  v_used integer := 0;
+  v_effective_plan text;
+  v_expired boolean := false;
+  v_limit integer;
+  v_enforced boolean;
+  v_pending jsonb;
+  v_bonus integer := 0;
+  v_shop_count integer := 0;
+begin
+  if v_uid is null then
+    raise exception 'Authentification requise.';
+  end if;
+
+  v_sub := public.sync_referral_days_to_subscription(v_uid);
+  select * into v_cfg from public.app_billing_config where id = 1;
+  select coalesce(used_count, 0) into v_used
+  from public.ai_quota_usage
+  where user_id = v_uid and period_key = v_period_key;
+  v_used := coalesce(v_used, 0);
+
+  select coalesce(pro_bonus_days, 0) into v_bonus
+  from public.referral_profiles where user_id = v_uid;
+
+  select count(*)::integer into v_shop_count
+  from public.shops where owner_id = v_uid;
+
+  if v_sub.plan in ('plus', 'pro') and v_sub.plan_expires_at is not null and v_sub.plan_expires_at < now() then
+    v_effective_plan := 'free';
+    v_expired := true;
+  elsif v_sub.plan in ('plus', 'pro') then
+    v_effective_plan := v_sub.plan;
+  else
+    v_effective_plan := 'free';
+  end if;
+
+  v_limit := case when v_effective_plan = 'free' then 30 else 1500 end;
+  v_enforced := now() >= coalesce(v_cfg.free_limit_effective_at, '2027-01-22T00:00:00Z'::timestamptz);
+
+  select to_jsonb(p.*) into v_pending
+  from (
+    select id, plan, billing_period, amount_fcfa, transaction_id, status, admin_note, created_at
+    from public.subscription_payments
+    where user_id = v_uid
+    order by created_at desc
+    limit 1
+  ) p;
+
+  return jsonb_build_object(
+    'plan', v_effective_plan,
+    'stored_plan', v_sub.plan,
+    'expired', v_expired,
+    'plan_expires_at', v_sub.plan_expires_at,
+    'is_pioneer', v_sub.is_pioneer,
+    'pioneer_number', v_sub.pioneer_number,
+    'reference_code', v_sub.reference_code,
+    'referral_bonus_days', coalesce(v_bonus, 0),
+    'shop_count', coalesce(v_shop_count, 0),
+    'quota', jsonb_build_object(
+      'period_key', v_period_key,
+      'used', v_used,
+      'limit', v_limit,
+      'enforced', v_enforced
+    ),
+    'config', jsonb_build_object(
+      'free_limit_effective_at', coalesce(v_cfg.free_limit_effective_at, '2027-01-22T00:00:00Z'::timestamptz),
+      'airtel_money_number', coalesce(nullif(v_cfg.airtel_money_number, '[TON NUMÉRO]'), '+227 88 27 00 88'),
+      'support_whatsapp_number', coalesce(nullif(v_cfg.support_whatsapp_number, ''), '+227 88 27 00 88, +261 32 62 036 21')
+    ),
+    'latest_payment', v_pending,
+    'is_admin', public.is_zando_admin()
+  );
+end;
+$$;
+
+revoke all on function public.get_my_subscription_status() from public;
+grant execute on function public.get_my_subscription_status() to authenticated;
+
+-- RPC: Atomically consume 1 AI quota unit (safe under concurrent requests!)
+create or replace function public.consume_ai_quota()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_sub public.subscription_profiles;
+  v_cfg public.app_billing_config;
+  v_period_key text := to_char(now() at time zone 'UTC', 'YYYY-MM');
+  v_effective_plan text;
+  v_limit integer;
+  v_enforced boolean;
+  v_used integer;
+begin
+  if v_uid is null then
+    raise exception 'Authentification requise.';
+  end if;
+
+  v_sub := public.sync_referral_days_to_subscription(v_uid);
+  select * into v_cfg from public.app_billing_config where id = 1;
+
+  if v_sub.plan in ('plus', 'pro') and (v_sub.plan_expires_at is null or v_sub.plan_expires_at >= now()) then
+    v_effective_plan := v_sub.plan;
+  else
+    v_effective_plan := 'free';
+  end if;
+
+  v_limit := case when v_effective_plan = 'free' then 30 else 1500 end;
+  v_enforced := now() >= coalesce(v_cfg.free_limit_effective_at, '2027-01-22T00:00:00Z'::timestamptz);
+
+  -- Ensure counter row exists
+  insert into public.ai_quota_usage (user_id, period_key, used_count)
+  values (v_uid, v_period_key, 0)
+  on conflict (user_id, period_key) do nothing;
+
+  if v_effective_plan = 'free' and v_enforced then
+    -- Atomic guarded increment: cannot exceed 30 even under parallel bursts
+    update public.ai_quota_usage
+    set used_count = used_count + 1,
+        updated_at = now()
+    where user_id = v_uid
+      and period_key = v_period_key
+      and used_count < v_limit
+    returning used_count into v_used;
+
+    if not found then
+      select used_count into v_used
+      from public.ai_quota_usage
+      where user_id = v_uid and period_key = v_period_key;
+
+      return jsonb_build_object(
+        'allowed', false,
+        'plan', v_effective_plan,
+        'used', coalesce(v_used, v_limit),
+        'limit', v_limit,
+        'enforced', true,
+        'period_key', v_period_key
+      );
+    end if;
+  elsif v_effective_plan <> 'free' then
+    -- Paid fair-use ceiling (1 500/month)
+    update public.ai_quota_usage
+    set used_count = used_count + 1,
+        updated_at = now()
+    where user_id = v_uid
+      and period_key = v_period_key
+      and used_count < v_limit
+    returning used_count into v_used;
+
+    if not found then
+      select used_count into v_used
+      from public.ai_quota_usage
+      where user_id = v_uid and period_key = v_period_key;
+
+      return jsonb_build_object(
+        'allowed', false,
+        'plan', v_effective_plan,
+        'used', coalesce(v_used, v_limit),
+        'limit', v_limit,
+        'enforced', true,
+        'period_key', v_period_key
+      );
+    end if;
+  else
+    -- Transition period (before free_limit_effective_at): still count accurately!
+    update public.ai_quota_usage
+    set used_count = used_count + 1,
+        updated_at = now()
+    where user_id = v_uid
+      and period_key = v_period_key
+    returning used_count into v_used;
+  end if;
+
+  return jsonb_build_object(
+    'allowed', true,
+    'plan', v_effective_plan,
+    'used', v_used,
+    'limit', v_limit,
+    'enforced', v_enforced,
+    'period_key', v_period_key
+  );
+end;
+$$;
+
+revoke all on function public.consume_ai_quota() from public;
+grant execute on function public.consume_ai_quota() to authenticated;
+
+-- RPC: Refund 1 AI quota unit when upstream AI completely fails (502/503)
+create or replace function public.refund_ai_quota(p_period_key text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then return; end if;
+  update public.ai_quota_usage
+  set used_count = greatest(0, used_count - 1),
+      updated_at = now()
+  where user_id = v_uid and period_key = p_period_key;
+end;
+$$;
+
+revoke all on function public.refund_ai_quota(text) from public;
+grant execute on function public.refund_ai_quota(text) to authenticated;
+
+-- RPC: Submit Airtel Money manual payment proof (server recomputes exact FCFA & enforces single-use tx ID)
+create or replace function public.submit_airtel_payment(
+  p_plan text,
+  p_billing_period text,
+  p_transaction_id text,
+  p_shop_name text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_email text := '';
+  v_sub public.subscription_profiles;
+  v_amount integer;
+  v_tx_clean text;
+  v_tx_norm text;
+  v_payment public.subscription_payments;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Connexion requise.');
+  end if;
+
+  if p_plan not in ('plus', 'pro') then
+    return jsonb_build_object('ok', false, 'error', 'Offre invalide.');
+  end if;
+
+  if p_billing_period not in ('monthly', 'annual') then
+    return jsonb_build_object('ok', false, 'error', 'Durée invalide.');
+  end if;
+
+  v_tx_clean := trim(coalesce(p_transaction_id, ''));
+  v_tx_norm := upper(regexp_replace(v_tx_clean, '\s+', '', 'g'));
+
+  if length(v_tx_norm) < 6 or length(v_tx_norm) > 64 or v_tx_norm !~ '^[A-Z0-9._-]+$' then
+    return jsonb_build_object('ok', false, 'error', 'ID de transaction Airtel Money invalide (6 à 64 caractères).');
+  end if;
+
+  if exists (select 1 from public.subscription_payments where transaction_id_norm = v_tx_norm) then
+    return jsonb_build_object('ok', false, 'error', 'Cet ID de transaction a déjà été utilisé. Vérifie ton reçu Airtel Money.');
+  end if;
+
+  v_sub := public.ensure_subscription_profile(v_uid);
+  v_amount := public.compute_plan_price_fcfa(p_plan, p_billing_period, v_sub.is_pioneer);
+
+  select coalesce(email, '') into v_email from auth.users where id = v_uid;
+
+  insert into public.subscription_payments (
+    user_id, user_email, shop_name, reference_code,
+    plan, billing_period, amount_fcfa, is_pioneer_price,
+    transaction_id, transaction_id_norm, status
+  )
+  values (
+    v_uid, v_email, left(trim(coalesce(p_shop_name, '')), 120), v_sub.reference_code,
+    p_plan, p_billing_period, v_amount, v_sub.is_pioneer,
+    v_tx_clean, v_tx_norm, 'pending'
+  )
+  returning * into v_payment;
+
+  return jsonb_build_object(
+    'ok', true,
+    'payment', jsonb_build_object(
+      'id', v_payment.id,
+      'plan', v_payment.plan,
+      'billing_period', v_payment.billing_period,
+      'amount_fcfa', v_payment.amount_fcfa,
+      'reference_code', v_payment.reference_code,
+      'transaction_id', v_payment.transaction_id,
+      'status', v_payment.status,
+      'created_at', v_payment.created_at
+    )
+  );
+exception
+  when unique_violation then
+    return jsonb_build_object('ok', false, 'error', 'Cet ID de transaction a déjà été utilisé. Vérifie ton reçu Airtel Money.');
+end;
+$$;
+
+revoke all on function public.submit_airtel_payment(text, text, text, text) from public;
+grant execute on function public.submit_airtel_payment(text, text, text, text) to authenticated;
+
+-- RPC: Admin list payments & subscription summary
+create or replace function public.admin_list_subscription_payments()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_payments jsonb;
+  v_stats jsonb;
+begin
+  if not public.is_zando_admin() then
+    return jsonb_build_object('ok', false, 'error', 'Accès réservé à l’administrateur Zando.');
+  end if;
+
+  select coalesce(jsonb_agg(row_to_json(t) order by t.sort_order asc, t.created_at desc), '[]'::jsonb)
+  into v_payments
+  from (
+    select
+      p.id, p.user_id, p.user_email, p.shop_name, p.reference_code,
+      p.plan, p.billing_period, p.amount_fcfa, p.is_pioneer_price,
+      p.transaction_id, p.status, p.admin_note, p.reviewed_at, p.created_at,
+      case p.status when 'pending' then 0 when 'approved' then 1 else 2 end as sort_order
+    from public.subscription_payments p
+    limit 300
+  ) t;
+
+  select jsonb_build_object(
+    'pending_count', (select count(*)::integer from public.subscription_payments where status = 'pending'),
+    'plus_active', (select count(*)::integer from public.subscription_profiles where plan = 'plus' and (plan_expires_at is null or plan_expires_at >= now())),
+    'pro_active', (select count(*)::integer from public.subscription_profiles where plan = 'pro' and (plan_expires_at is null or plan_expires_at >= now())),
+    'pioneers_count', (select count(*)::integer from public.subscription_profiles where is_pioneer = true),
+    'pioneer_cap', (select coalesce(pioneer_cap, 100) from public.app_billing_config where id = 1)
+  ) into v_stats;
+
+  return jsonb_build_object('ok', true, 'payments', v_payments, 'stats', v_stats);
+end;
+$$;
+
+revoke all on function public.admin_list_subscription_payments() from public;
+grant execute on function public.admin_list_subscription_payments() to authenticated;
+
+-- RPC: Admin approve (+30d / +365d) or reject payment (rejected tx ID remains blocked forever!)
+create or replace function public.admin_review_subscription_payment(
+  p_payment_id uuid,
+  p_decision text,
+  p_note text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin uuid := auth.uid();
+  v_payment public.subscription_payments;
+  v_sub public.subscription_profiles;
+  v_days integer;
+  v_new_expiry timestamptz;
+  v_new_plan text;
+begin
+  if not public.is_zando_admin() then
+    return jsonb_build_object('ok', false, 'error', 'Accès réservé à l’administrateur Zando.');
+  end if;
+
+  if p_decision not in ('approved', 'rejected') then
+    return jsonb_build_object('ok', false, 'error', 'Décision invalide.');
+  end if;
+
+  select * into v_payment
+  from public.subscription_payments
+  where id = p_payment_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Paiement introuvable.');
+  end if;
+
+  if v_payment.status <> 'pending' then
+    return jsonb_build_object('ok', false, 'error', 'Ce paiement a déjà été traité.');
+  end if;
+
+  if p_decision = 'rejected' then
+    update public.subscription_payments
+    set status = 'rejected',
+        admin_note = left(trim(coalesce(p_note, '')), 300),
+        reviewed_by = v_admin,
+        reviewed_at = now()
+    where id = p_payment_id;
+
+    return jsonb_build_object('ok', true, 'status', 'rejected');
+  end if;
+
+  v_sub := public.ensure_subscription_profile(v_payment.user_id);
+  v_days := case when v_payment.billing_period = 'annual' then 365 else 30 end;
+  v_new_expiry := greatest(coalesce(v_sub.plan_expires_at, now()), now()) + make_interval(days => v_days);
+  v_new_plan := case
+    when v_sub.plan = 'pro' and (v_sub.plan_expires_at is null or v_sub.plan_expires_at >= now()) and v_payment.plan = 'plus' then 'pro'
+    else v_payment.plan
+  end;
+
+  update public.subscription_profiles
+  set plan = v_new_plan,
+      plan_expires_at = v_new_expiry,
+      updated_at = now()
+  where user_id = v_payment.user_id;
+
+  update public.subscription_payments
+  set status = 'approved',
+      admin_note = left(trim(coalesce(p_note, '')), 300),
+      reviewed_by = v_admin,
+      reviewed_at = now()
+  where id = p_payment_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'status', 'approved',
+    'plan', v_new_plan,
+    'plan_expires_at', v_new_expiry
+  );
+end;
+$$;
+
+revoke all on function public.admin_review_subscription_payment(uuid, text, text) from public;
+grant execute on function public.admin_review_subscription_payment(uuid, text, text) to authenticated;
+
+-- RPC: Pro employee management (up to 3 employee accounts per shop)
+create or replace function public.list_shop_employees(p_shop_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_members jsonb;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Connexion requise.');
+  end if;
+  if not exists (select 1 from public.shops where id = p_shop_id and owner_id = v_uid) then
+    return jsonb_build_object('ok', false, 'error', 'Seul le propriétaire de la boutique peut gérer l’équipe.');
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'user_id', m.user_id,
+    'email', coalesce(u.email, ''),
+    'role', m.role,
+    'created_at', m.created_at
+  ) order by m.created_at asc), '[]'::jsonb)
+  into v_members
+  from public.shop_members m
+  left join auth.users u on u.id = m.user_id
+  where m.shop_id = p_shop_id and m.role <> 'owner';
+
+  return jsonb_build_object('ok', true, 'employees', v_members);
+end;
+$$;
+
+revoke all on function public.list_shop_employees(uuid) from public;
+grant execute on function public.list_shop_employees(uuid) to authenticated;
+
+create or replace function public.add_shop_employee_by_email(p_shop_id uuid, p_email text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_sub public.subscription_profiles;
+  v_target_uid uuid;
+  v_emp_count integer := 0;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Connexion requise.');
+  end if;
+  if not exists (select 1 from public.shops where id = p_shop_id and owner_id = v_uid) then
+    return jsonb_build_object('ok', false, 'error', 'Seul le propriétaire peut ajouter un employé.');
+  end if;
+
+  v_sub := public.ensure_subscription_profile(v_uid);
+  if not (v_sub.plan = 'pro' and (v_sub.plan_expires_at is null or v_sub.plan_expires_at >= now())) then
+    return jsonb_build_object('ok', false, 'error', 'Les comptes employés sont réservés à l’offre Pro.');
+  end if;
+
+  select count(*)::integer into v_emp_count
+  from public.shop_members
+  where shop_id = p_shop_id and role <> 'owner';
+
+  if v_emp_count >= 3 then
+    return jsonb_build_object('ok', false, 'error', 'Limite atteinte : 3 employés maximum par boutique sur Pro.');
+  end if;
+
+  select id into v_target_uid
+  from auth.users
+  where lower(email) = lower(trim(coalesce(p_email, '')))
+  limit 1;
+
+  if v_target_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Aucun compte Zando trouvé avec cet e-mail. Demande à ton employé de créer un compte d’abord.');
+  end if;
+
+  if v_target_uid = v_uid then
+    return jsonb_build_object('ok', false, 'error', 'Tu es déjà propriétaire de cette boutique.');
+  end if;
+
+  insert into public.shop_members (shop_id, user_id, role)
+  values (p_shop_id, v_target_uid, 'staff')
+  on conflict (shop_id, user_id) do nothing;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.add_shop_employee_by_email(uuid, text) from public;
+grant execute on function public.add_shop_employee_by_email(uuid, text) to authenticated;
+
+create or replace function public.remove_shop_employee(p_shop_id uuid, p_employee_user_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Connexion requise.');
+  end if;
+  if not exists (select 1 from public.shops where id = p_shop_id and owner_id = v_uid) then
+    return jsonb_build_object('ok', false, 'error', 'Seul le propriétaire peut retirer un employé.');
+  end if;
+
+  delete from public.shop_members
+  where shop_id = p_shop_id and user_id = p_employee_user_id and role <> 'owner';
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function public.remove_shop_employee(uuid, uuid) from public;
+grant execute on function public.remove_shop_employee(uuid, uuid) to authenticated;
+

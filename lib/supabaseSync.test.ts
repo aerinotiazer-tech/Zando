@@ -32,4 +32,12 @@ test('translateAuthError translates common Supabase Auth errors cleanly in Frenc
     translateAuthError('SUPABASE_NOT_CONFIGURED'),
     "Le service de comptes n'est pas encore activé sur ce serveur."
   );
+  assert.equal(
+    translateAuthError('New password should be different from the old password.'),
+    'Choisissez un mot de passe différent de l’ancien.'
+  );
+  assert.equal(
+    translateAuthError('Email link is invalid or has expired'),
+    'Ce lien de réinitialisation a expiré ou n’est plus valide. Demandez un nouveau lien.'
+  );
 });

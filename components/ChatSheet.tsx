@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -44,8 +45,11 @@ import type {
   ChatTurnContext,
   ExpenseCategory,
   QueuedMessage,
+  QuotaInfo,
   ShopDataSnapshot,
+  SubscriptionStatus,
 } from '@/types/shop';
+import { getQuotaPromptLevel } from '@/lib/billingLogic';
 import {
   aggregateUnpaidDebts,
   computeRestockPlan,
@@ -70,6 +74,8 @@ interface ChatSheetProps {
   startVoiceTrigger: number;
   pendingPrompt?: { id: number; text: string } | null;
   shopData: ShopDataSnapshot;
+  subscription?: SubscriptionStatus | null;
+  onQuotaUpdate?: (quota: QuotaInfo) => void;
   onClose: () => void;
   onConfirmActions: (actions: AIAction[]) => void;
   onQueueChange: (count: number) => void;
@@ -153,11 +159,14 @@ export function ChatSheet({
   startVoiceTrigger,
   pendingPrompt,
   shopData,
+  subscription,
+  onQuotaUpdate,
   onClose,
   onConfirmActions,
   onQueueChange,
 }: ChatSheetProps) {
   const isOnline = useOnlineStatus();
+  const [localQuota, setLocalQuota] = useState<QuotaInfo | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [queuedItems, setQueuedItems] = useState<QueuedMessage[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -372,10 +381,10 @@ export function ChatSheet({
   const buildRecentHistory = useCallback((): ChatTurnContext[] => {
     return messagesRef.current
       .filter((m) => m.role !== 'error' && !m.isQueued && m.text.trim().length > 0)
-      .slice(-6)
+      .slice(-4)
       .map((m) => ({
         role: m.role === 'user' ? 'user' : 'assistant',
-        text: m.text.trim().slice(0, 400),
+        text: m.text.trim().slice(0, 260),
       }));
   }, []);
 
@@ -475,14 +484,37 @@ export function ChatSheet({
           }),
         });
 
-        let data: Partial<AIResponse> & { error?: string } = {};
+        let data: Partial<AIResponse> & { error?: string; code?: string; quota?: QuotaInfo } = {};
         try {
-          data = (await res.json()) as Partial<AIResponse> & { error?: string };
+          data = (await res.json()) as Partial<AIResponse> & { error?: string; code?: string; quota?: QuotaInfo };
         } catch {
           data = {};
         }
 
+        if (data.quota) {
+          setLocalQuota(data.quota);
+          onQuotaUpdate?.(data.quota);
+        }
+
         if (!res.ok) {
+          if (res.status === 402 || data.code === 'QUOTA_EXCEEDED') {
+            const quotaMsg =
+              data.error ||
+              'Tu as atteint tes 30 saisies vocales du mois. Passe à Plus pour continuer sans limite. La saisie manuelle reste toujours gratuite et illimitée.';
+            if (!payload.fromQueue) {
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `quota-${Date.now()}`,
+                  role: 'assistant',
+                  text: quotaMsg,
+                  timestamp: new Date().toISOString(),
+                },
+              ]);
+            }
+            return false;
+          }
+
           const fallbackMsg =
             res.status === 401
               ? "Connectez-vous à votre compte Zando pour utiliser l'assistant."
@@ -631,7 +663,7 @@ export function ChatSheet({
         setIsLoading(false);
       }
     },
-    [buildRecentHistory, enqueueOffline, isOnline]
+    [buildRecentHistory, enqueueOffline, isOnline, onQuotaUpdate]
   );
 
   const flushQueue = useCallback(async () => {
@@ -1342,6 +1374,38 @@ export function ChatSheet({
               </button>
             </div>
           )}
+
+          {/* Monthly AI Quota Banner (25/30 warning & 30/30 limit) */}
+          {(() => {
+            const activeQuota = localQuota || subscription?.quota || null;
+            const effectivePlan = subscription?.plan ?? 'free';
+            if (!activeQuota) return null;
+            const level = getQuotaPromptLevel(effectivePlan, activeQuota);
+            if (level === 'none') return null;
+            const isLimit = level === 'limit_30';
+            return (
+              <div
+                className={`flex items-center justify-between gap-3 border-b px-4 py-2.5 text-[12px] ${
+                  isLimit
+                    ? 'border-[#b42318]/20 bg-[#fdf4f3] text-[#912018]'
+                    : 'border-[#9a5b13]/20 bg-[#faf6ee] text-[#7a4a10]'
+                }`}
+              >
+                <p className="min-w-0 flex-1 font-medium leading-snug">
+                  {isLimit
+                    ? `Tu as utilisé ${activeQuota.used} / ${activeQuota.limit} saisies vocales ce mois. La saisie manuelle reste possible.`
+                    : `Il te reste ${Math.max(0, activeQuota.limit - activeQuota.used)} saisies vocales ce mois (${activeQuota.used} / ${activeQuota.limit}).`}
+                </p>
+                <Link
+                  to="/tarifs"
+                  onClick={handleCloseSheet}
+                  className="shrink-0 whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+                >
+                  Voir les offres
+                </Link>
+              </div>
+            );
+          })()}
 
           {/* Quick Suggestion Chips */}
           <div className="relative border-b border-[#171715]/[0.07] bg-white">

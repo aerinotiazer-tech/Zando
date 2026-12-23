@@ -5,15 +5,24 @@ import type {
   AmbassadorProfile,
   AmbassadorShopRecord,
   AuthUserProfile,
+  BillingPeriod,
   ChatMessage,
   OnboardingProfile,
   ParrainageStatut,
+  PaymentRequest,
   ReferralProfile,
   ReferralRecord,
   ShopDataSnapshot,
+  ShopEmployee,
   ShopSummary,
+  SubscriptionStatus,
 } from '@/types/shop';
 import { getSupabaseClient } from './supabase';
+import {
+  DEFAULT_AIRTEL_MONEY_NUMBER,
+  DEFAULT_FREE_LIMIT_EFFECTIVE_AT,
+  getEffectivePlan,
+} from './billingLogic';
 import {
   deriveFallbackReferralCode,
   normalizeReferralCode,
@@ -50,6 +59,93 @@ function mapSupabaseUser(user: {
     mode: 'supabase',
     onboarding: extractOnboarding(user.user_metadata),
   };
+}
+
+const OFFLINE_USER_KEY = 'zando_offline_user_v1';
+const OFFLINE_SUB_CACHE_KEY = 'zando_sub_cache_v1';
+
+function saveOfflineUser(profile: AuthUserProfile | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!profile) {
+      window.localStorage.removeItem(OFFLINE_USER_KEY);
+      return;
+    }
+    // Store only safe non-secret display/identity fields (never passwords or tokens)
+    const safe: AuthUserProfile = {
+      id: profile.id,
+      email: profile.email,
+      mode: 'supabase',
+      onboarding: profile.onboarding,
+    };
+    window.localStorage.setItem(OFFLINE_USER_KEY, JSON.stringify(safe));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function readOfflineUser(): AuthUserProfile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthUserProfile;
+    if (!parsed || typeof parsed.id !== 'string' || !parsed.id.trim()) {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+      mode: 'supabase',
+      onboarding: parsed.onboarding,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedSubscription(userId: string, sub: SubscriptionStatus): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      OFFLINE_SUB_CACHE_KEY,
+      JSON.stringify({ userId, sub })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readCachedSubscription(userId?: string): SubscriptionStatus | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_SUB_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { userId?: string; sub?: SubscriptionStatus };
+    if (!parsed?.sub) return null;
+    if (userId && parsed.userId && parsed.userId !== userId) return null;
+    // Always re-evaluate expiration locally when displaying offline
+    const eff = getEffectivePlan(parsed.sub.storedPlan, parsed.sub.planExpiresAt);
+    return {
+      ...parsed.sub,
+      plan: eff.plan,
+      expired: eff.expired,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isNetworkFailureMessage(message?: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('load failed') ||
+    lower.includes('fetch') ||
+    lower.includes('offline')
+  );
 }
 
 /**
@@ -100,6 +196,20 @@ export function translateAuthError(message?: string): string {
   }
   if (lower.includes('password should be at least')) {
     return 'Le mot de passe doit contenir au moins 6 caractères.';
+  }
+  if (
+    lower.includes('same password') ||
+    lower.includes('different from the old password')
+  ) {
+    return 'Choisissez un mot de passe différent de l’ancien.';
+  }
+  if (
+    lower.includes('otp_expired') ||
+    lower.includes('token has expired') ||
+    lower.includes('link is invalid') ||
+    lower.includes('auth session missing')
+  ) {
+    return 'Ce lien de réinitialisation a expiré ou n’est plus valide. Demandez un nouveau lien.';
   }
   if (
     lower.includes('invalid email') ||
@@ -167,15 +277,60 @@ export const supabaseSync = {
     };
   },
 
+  onPasswordRecovery(callback: () => void): () => void {
+    const sb = getSupabaseClient();
+    if (!sb) return () => {};
+    const { data } = sb.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        callback();
+      }
+    });
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  },
+
   async getCurrentUser(): Promise<AuthUserProfile | null> {
     const sb = getSupabaseClient();
     if (!sb) return null;
+
+    // 1. Read persisted local session FIRST (instant, works 100% offline).
+    let sessionUser: AuthUserProfile | null = null;
+    try {
+      const { data: sessionData } = await sb.auth.getSession();
+      if (sessionData?.session?.user) {
+        sessionUser = mapSupabaseUser(sessionData.session.user);
+        saveOfflineUser(sessionUser);
+      }
+    } catch {
+      // Fall back to cached offline user profile below
+    }
+
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline) {
+      return sessionUser || readOfflineUser();
+    }
+
+    // 2. When online, validate/refresh against Supabase Auth server.
     try {
       const { data, error } = await sb.auth.getUser();
-      if (error || !data.user) return null;
-      return mapSupabaseUser(data.user);
+      if (error) {
+        if (isNetworkFailureMessage(error.message)) {
+          return sessionUser || readOfflineUser();
+        }
+        // Explicitly invalid / revoked session -> clear cached offline profile
+        saveOfflineUser(null);
+        return null;
+      }
+      if (!data.user) {
+        return sessionUser || readOfflineUser();
+      }
+      const fresh = mapSupabaseUser(data.user);
+      saveOfflineUser(fresh);
+      return fresh;
     } catch {
-      return null;
+      // Network/timeout failure -> keep user signed in offline with cached profile
+      return sessionUser || readOfflineUser();
     }
   },
 
@@ -201,7 +356,9 @@ export const supabaseSync = {
     if (error || !data.user) {
       throw new Error(translateAuthError(error?.message));
     }
-    return mapSupabaseUser(data.user);
+    const mapped = mapSupabaseUser(data.user);
+    saveOfflineUser(mapped);
+    return mapped;
   },
 
   async signUp(
@@ -330,7 +487,7 @@ export const supabaseSync = {
     const { error } = await sb.auth.resetPasswordForEmail(cleanEmail, {
       redirectTo:
         typeof window !== 'undefined'
-          ? `${window.location.origin}/connexion`
+          ? `${window.location.origin}/reinitialiser-mot-de-passe`
           : undefined,
     });
     if (error) {
@@ -338,7 +495,35 @@ export const supabaseSync = {
     }
   },
 
+  async updatePassword(newPassword: string): Promise<void> {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error(translateAuthError('SUPABASE_NOT_CONFIGURED'));
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('Le mot de passe doit contenir au moins 6 caractères.');
+    }
+    if (newPassword.length > 128) {
+      throw new Error('Le mot de passe est trop long (maximum 128 caractères).');
+    }
+    const { data, error } = await sb.auth.updateUser({
+      password: newPassword,
+    });
+    if (error) {
+      throw new Error(translateAuthError(error.message));
+    }
+    if (data?.user) {
+      saveOfflineUser(mapSupabaseUser(data.user));
+    }
+  },
+
   async signOut(): Promise<void> {
+    saveOfflineUser(null);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(OFFLINE_SUB_CACHE_KEY);
+      } catch {
+        // ignore
+      }
+    }
     const sb = getSupabaseClient();
     if (!sb) return;
     try {
@@ -1462,6 +1647,7 @@ export const supabaseSync = {
             "La suppression serveur nécessite la mise à jour SQL (delete_my_data). Contactez le support Zando.",
         };
       }
+      saveOfflineUser(null);
       return {
         ok: true,
         authDeleted: false,
@@ -1469,6 +1655,346 @@ export const supabaseSync = {
       };
     } catch {
       return { ok: false, error: 'Erreur réseau. Réessayez plus tard.' };
+    }
+  },
+
+  // --- Subscriptions, Airtel Money Payments, Admin Review & Pro Employees ---
+
+  async getSubscriptionStatus(userId?: string): Promise<SubscriptionStatus | null> {
+    const cached = readCachedSubscription(userId);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return cached;
+    }
+
+    const token = await this.getAccessToken();
+    if (!token) return cached;
+
+    try {
+      const res = await fetch('/api/billing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'status' }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          status?: SubscriptionStatus;
+        };
+        if (data.ok && data.status) {
+          if (userId) saveCachedSubscription(userId, data.status);
+          return data.status;
+        }
+      }
+    } catch {
+      // Fallback to direct RPC or cache below
+    }
+
+    const sb = getSupabaseClient();
+    if (!sb) return cached;
+    try {
+      const { data, error } = await sb.rpc('get_my_subscription_status');
+      if (!error && data && typeof data === 'object') {
+        const raw = data as Record<string, unknown>;
+        const cfg = (raw.config || {}) as Record<string, unknown>;
+        const q = (raw.quota || {}) as Record<string, unknown>;
+        const lp = raw.latest_payment as Record<string, unknown> | null;
+        const status: SubscriptionStatus = {
+          plan:
+            raw.plan === 'pro' || raw.plan === 'plus' || raw.plan === 'free'
+              ? raw.plan
+              : 'free',
+          storedPlan:
+            raw.stored_plan === 'pro' ||
+            raw.stored_plan === 'plus' ||
+            raw.stored_plan === 'free'
+              ? raw.stored_plan
+              : 'free',
+          expired: Boolean(raw.expired),
+          planExpiresAt:
+            typeof raw.plan_expires_at === 'string' ? raw.plan_expires_at : null,
+          isPioneer: Boolean(raw.is_pioneer),
+          pioneerNumber:
+            typeof raw.pioneer_number === 'number' ? raw.pioneer_number : null,
+          referenceCode: String(raw.reference_code || ''),
+          referralBonusDays: Number(raw.referral_bonus_days || 0),
+          shopCount: Number(raw.shop_count || 0),
+          quota: {
+            periodKey: String(q.period_key || new Date().toISOString().slice(0, 7)),
+            used: Number(q.used || 0),
+            limit: Number(q.limit || 30),
+            enforced: Boolean(q.enforced),
+          },
+          freeLimitEffectiveAt:
+            typeof cfg.free_limit_effective_at === 'string'
+              ? cfg.free_limit_effective_at
+              : DEFAULT_FREE_LIMIT_EFFECTIVE_AT,
+          airtelMoneyNumber:
+            String(
+              ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
+                ?.VITE_AIRTEL_MONEY_NUMBER || '')
+            ).trim() ||
+            (typeof cfg.airtel_money_number === 'string' &&
+            cfg.airtel_money_number.trim() &&
+            cfg.airtel_money_number.trim() !== '[TON NUMÉRO]'
+              ? cfg.airtel_money_number.trim()
+              : DEFAULT_AIRTEL_MONEY_NUMBER),
+          supportWhatsappNumber:
+            (typeof cfg.support_whatsapp_number === 'string' &&
+            cfg.support_whatsapp_number.trim()
+              ? cfg.support_whatsapp_number.trim()
+              : '+227 88 27 00 88, +261 32 62 036 21'),
+          latestPayment: lp
+            ? {
+                id: String(lp.id || ''),
+                plan: lp.plan === 'pro' ? 'pro' : 'plus',
+                billingPeriod: lp.billing_period === 'annual' ? 'annual' : 'monthly',
+                amountFcfa: Number(lp.amount_fcfa || 0),
+                transactionId: String(lp.transaction_id || ''),
+                status:
+                  lp.status === 'approved' || lp.status === 'rejected'
+                    ? lp.status
+                    : 'pending',
+                adminNote: typeof lp.admin_note === 'string' ? lp.admin_note : '',
+                createdAt: String(lp.created_at || ''),
+              }
+            : null,
+          isAdmin: Boolean(raw.is_admin),
+        };
+        if (userId) saveCachedSubscription(userId, status);
+        return status;
+      }
+    } catch {
+      // ignore
+    }
+
+    return cached;
+  },
+
+  async submitAirtelPayment(params: {
+    plan: 'plus' | 'pro';
+    billingPeriod: BillingPeriod;
+    transactionId: string;
+    shopName?: string;
+  }): Promise<{ ok: boolean; payment?: PaymentRequest; error?: string }> {
+    const token = await this.getAccessToken();
+    if (!token) {
+      return { ok: false, error: 'Connecte-toi à ton compte Zando pour envoyer le paiement.' };
+    }
+    try {
+      const res = await fetch('/api/billing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'submit_payment',
+          plan: params.plan,
+          billingPeriod: params.billingPeriod,
+          transactionId: params.transactionId,
+          shopName: params.shopName || '',
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        payment?: PaymentRequest;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return {
+          ok: false,
+          error: data.error || "Impossible d'enregistrer ce paiement.",
+        };
+      }
+      return { ok: true, payment: data.payment };
+    } catch {
+      return { ok: false, error: 'Connexion impossible. Réessaie avec du réseau.' };
+    }
+  },
+
+  async adminListSubscriptionPayments(): Promise<{
+    ok: boolean;
+    payments: PaymentRequest[];
+    stats?: {
+      pendingCount: number;
+      plusActive: number;
+      proActive: number;
+      pioneersCount: number;
+      pioneerCap: number;
+    };
+    error?: string;
+  }> {
+    const token = await this.getAccessToken();
+    if (!token) {
+      return { ok: false, payments: [], error: 'Connexion requise.' };
+    }
+    try {
+      const res = await fetch('/api/billing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'admin_list_payments' }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        payments?: PaymentRequest[];
+        stats?: {
+          pendingCount: number;
+          plusActive: number;
+          proActive: number;
+          pioneersCount: number;
+          pioneerCap: number;
+        };
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return {
+          ok: false,
+          payments: [],
+          error: data.error || 'Accès réservé à l’administrateur Zando.',
+        };
+      }
+      return {
+        ok: true,
+        payments: Array.isArray(data.payments) ? data.payments : [],
+        stats: data.stats,
+      };
+    } catch {
+      return { ok: false, payments: [], error: 'Erreur réseau.' };
+    }
+  },
+
+  async adminReviewSubscriptionPayment(
+    paymentId: string,
+    decision: 'approved' | 'rejected',
+    note = ''
+  ): Promise<{ ok: boolean; error?: string }> {
+    const token = await this.getAccessToken();
+    if (!token) return { ok: false, error: 'Connexion requise.' };
+    try {
+      const res = await fetch('/api/billing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'admin_review_payment',
+          paymentId,
+          decision,
+          note,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'Action refusée.' };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Erreur réseau.' };
+    }
+  },
+
+  async listShopEmployees(
+    shopId: string
+  ): Promise<{ ok: boolean; employees: ShopEmployee[]; error?: string }> {
+    const token = await this.getAccessToken();
+    if (!token) return { ok: false, employees: [], error: 'Connexion requise.' };
+    try {
+      const res = await fetch('/api/billing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'list_employees', shopId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        employees?: ShopEmployee[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return {
+          ok: false,
+          employees: [],
+          error: data.error || 'Impossible de charger l’équipe.',
+        };
+      }
+      return {
+        ok: true,
+        employees: Array.isArray(data.employees) ? data.employees : [],
+      };
+    } catch {
+      return { ok: false, employees: [], error: 'Erreur réseau.' };
+    }
+  },
+
+  async inviteShopEmployee(
+    shopId: string,
+    email: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const token = await this.getAccessToken();
+    if (!token) return { ok: false, error: 'Connexion requise.' };
+    try {
+      const res = await fetch('/api/billing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'invite_employee', shopId, email }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'Ajout refusé.' };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Erreur réseau.' };
+    }
+  },
+
+  async removeShopEmployee(
+    shopId: string,
+    employeeUserId: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const token = await this.getAccessToken();
+    if (!token) return { ok: false, error: 'Connexion requise.' };
+    try {
+      const res = await fetch('/api/billing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'remove_employee',
+          shopId,
+          employeeUserId,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'Suppression refusée.' };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Erreur réseau.' };
     }
   },
 };

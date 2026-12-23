@@ -72,6 +72,19 @@ test('/api/gemini routes audio to Gemini first (before Groq Whisper) and preserv
     if (url.includes('/auth/v1/user')) {
       return new Response(JSON.stringify({ id: 'user-ha-1' }), { status: 200 });
     }
+    if (url.includes('/rest/v1/rpc/consume_ai_quota')) {
+      return new Response(
+        JSON.stringify({
+          allowed: true,
+          plan: 'free',
+          period_key: '2026-12',
+          used: 1,
+          limit: 30,
+          enforced: true,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
     if (url.includes('generativelanguage.googleapis.com/v1beta/interactions')) {
       geminiPayload = JSON.parse(String(init?.body || '{}'));
       return new Response(
@@ -119,7 +132,7 @@ test('/api/gemini routes audio to Gemini first (before Groq Whisper) and preserv
       false,
       'Groq Whisper should NOT intercept audio before Gemini'
     );
-    assert.equal((geminiPayload as { model?: string } | null)?.model, 'gemini-helium');
+    assert.equal((geminiPayload as { model?: string } | null)?.model, 'gemini-3.5-flash-lite');
     assert.equal(
       String((geminiPayload as { system_instruction?: string } | null)?.system_instruction || '').includes(
         'Réponds toujours en français simple'
@@ -206,4 +219,99 @@ test('/api/gemini Groq Whisper fallback does not force language=fr', async () =>
     globalThis.fetch = originalFetch;
   }
 });
+
+test('/api/gemini returns HTTP 402 QUOTA_EXCEEDED when monthly free quota is reached', async () => {
+  const originalFetch = globalThis.fetch;
+  let aiCalled = false;
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/auth/v1/user')) {
+      return new Response(JSON.stringify({ id: 'u-limit' }), { status: 200 });
+    }
+    if (url.includes('/rest/v1/rpc/consume_ai_quota')) {
+      return new Response(
+        JSON.stringify({
+          allowed: false,
+          plan: 'free',
+          period_key: '2027-02',
+          used: 30,
+          limit: 30,
+          enforced: true,
+        }),
+        { status: 200 }
+      );
+    }
+    aiCalled = true;
+    return new Response('should not call AI', { status: 500 });
+  }) as typeof fetch;
+
+  try {
+    const req = new Request('https://zando.rachid-rad-c17.workers.dev/api/gemini', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://zando.rachid-rad-c17.workers.dev',
+        Authorization: 'Bearer ' + 'c'.repeat(40),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'bilan du jour', snapshot: {} }),
+    });
+    const res = await geminiPost({ request: req, env: MOCK_ENV });
+    assert.equal(res.status, 402);
+    const data = await res.json();
+    assert.equal(data.code, 'QUOTA_EXCEEDED');
+    assert.equal(data.quota.used, 30);
+    assert.equal(aiCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('/api/gemini refunds monthly quota when all upstream AI providers fail', async () => {
+  const originalFetch = globalThis.fetch;
+  let refunded = false;
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/auth/v1/user')) {
+      return new Response(JSON.stringify({ id: 'u-refund' }), { status: 200 });
+    }
+    if (url.includes('/rest/v1/rpc/consume_ai_quota')) {
+      return new Response(
+        JSON.stringify({
+          allowed: true,
+          plan: 'free',
+          period_key: '2027-02',
+          used: 5,
+          limit: 30,
+          enforced: true,
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.includes('/rest/v1/rpc/refund_ai_quota')) {
+      refunded = true;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response('upstream error', { status: 503 });
+  }) as typeof fetch;
+
+  try {
+    const req = new Request('https://zando.rachid-rad-c17.workers.dev/api/gemini', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://zando.rachid-rad-c17.workers.dev',
+        Authorization: 'Bearer ' + 'd'.repeat(40),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'vendu 1 riz', snapshot: {} }),
+    });
+    const res = await geminiPost({ request: req, env: MOCK_ENV });
+    assert.ok(res.status >= 500);
+    assert.equal(refunded, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 

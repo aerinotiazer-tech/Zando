@@ -10,11 +10,13 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  FileText,
   Gift,
   Globe,
   HardDrive,
   Loader2,
   LogOut,
+  MessageCircle,
   RefreshCw,
   RotateCcw,
   Share,
@@ -23,9 +25,24 @@ import {
   Store,
   Trash2,
   User,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
-import type { AuthUserProfile, ShopSettings, ShopSummary } from '@/types/shop';
+import type {
+  AuthUserProfile,
+  ShopEmployee,
+  ShopSettings,
+  ShopSummary,
+  SubscriptionStatus,
+} from '@/types/shop';
+import {
+  PRO_MAX_EMPLOYEES,
+  formatFrenchShortDate,
+  getPlanLabel,
+  parseSupportWhatsappNumbers,
+} from '@/lib/billingLogic';
+import { supabaseSync } from '@/lib/supabaseSync';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import {
   getAcquisitionSourceLabel,
@@ -51,6 +68,7 @@ interface SettingsModalProps {
   shopCount: number;
   shops?: ShopSummary[];
   activeShopId?: string;
+  subscription?: SubscriptionStatus | null;
   onSelectShop?: (shopId: string) => void;
   onClose: () => void;
   onSaveShopSettings: (patch: {
@@ -61,6 +79,8 @@ interface SettingsModalProps {
   onOpenShopSwitcher: () => void;
   onExportData: () => void;
   onExportCsv: () => void;
+  onExportPdf?: () => void;
+  onExportExcel?: () => void;
   onResetAll: () => void;
   onSignOut?: () => void;
   onDeleteAccount?: () => Promise<{ ok: boolean; message?: string; error?: string }>;
@@ -108,12 +128,15 @@ export function SettingsModal({
   shopCount,
   shops = [],
   activeShopId,
+  subscription = null,
   onSelectShop,
   onClose,
   onSaveShopSettings,
   onOpenShopSwitcher,
   onExportData,
   onExportCsv,
+  onExportPdf,
+  onExportExcel,
   onResetAll,
   onSignOut,
   onDeleteAccount,
@@ -130,7 +153,74 @@ export function SettingsModal({
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteAccountError, setDeleteAccountError] = useState('');
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [employees, setEmployees] = useState<ShopEmployee[]>([]);
+  const [employeesLoading, setEmployeesLoading] = useState(false);
+  const [employeeEmail, setEmployeeEmail] = useState('');
+  const [employeeBusy, setEmployeeBusy] = useState(false);
+  const [employeeMessage, setEmployeeMessage] = useState('');
+  const [employeeError, setEmployeeError] = useState('');
   const pwa = usePWAInstall();
+
+  const effectivePlan = subscription?.plan ?? settings.plan ?? 'free';
+  const currentShopIdForTeam = activeShopId || settings.shopId || '';
+
+  useEffect(() => {
+    if (!open || section !== 'billing' || !user || !currentShopIdForTeam) return;
+    if (effectivePlan !== 'pro') return;
+    let cancelled = false;
+    const load = async () => {
+      const res = await supabaseSync.listShopEmployees(currentShopIdForTeam);
+      if (cancelled) return;
+      setEmployeesLoading(false);
+      if (res.ok) {
+        setEmployees(res.employees);
+        setEmployeeError('');
+      } else {
+        setEmployeeError(res.error || 'Impossible de charger l’équipe.');
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, section, user, currentShopIdForTeam, effectivePlan]);
+
+  const handleInviteEmployee = async (e: FormEvent) => {
+    e.preventDefault();
+    const email = employeeEmail.trim();
+    if (!email || !email.includes('@') || !currentShopIdForTeam) {
+      setEmployeeError('Saisis une adresse e-mail valide.');
+      return;
+    }
+    setEmployeeBusy(true);
+    setEmployeeError('');
+    setEmployeeMessage('');
+    const res = await supabaseSync.inviteShopEmployee(currentShopIdForTeam, email);
+    setEmployeeBusy(false);
+    if (!res.ok) {
+      setEmployeeError(res.error || 'Impossible d’ajouter cet employé.');
+      return;
+    }
+    setEmployeeEmail('');
+    setEmployeeMessage('Employé ajouté à ta boutique.');
+    const refreshed = await supabaseSync.listShopEmployees(currentShopIdForTeam);
+    if (refreshed.ok) setEmployees(refreshed.employees);
+  };
+
+  const handleRemoveEmployee = async (employeeUserId: string) => {
+    if (!currentShopIdForTeam) return;
+    setEmployeeBusy(true);
+    setEmployeeError('');
+    setEmployeeMessage('');
+    const res = await supabaseSync.removeShopEmployee(currentShopIdForTeam, employeeUserId);
+    setEmployeeBusy(false);
+    if (!res.ok) {
+      setEmployeeError(res.error || 'Impossible de retirer cet employé.');
+      return;
+    }
+    setEmployees((prev) => prev.filter((emp) => emp.userId !== employeeUserId));
+    setEmployeeMessage('Employé retiré.');
+  };
 
   const [prevKey, setPrevKey] = useState(
     `${open}-${initialSection}-${settings.shopName}-${settings.city || ''}-${settings.phone || ''}`
@@ -469,55 +559,217 @@ export function SettingsModal({
                             <div className="flex items-center gap-2">
                               <Crown className="h-4 w-4 text-[#3D7A3E]" />
                               <h3 className="text-[15px] font-bold text-[#171715]">
-                                Plan {settings.plan === 'pro' ? 'Pro' : 'Gratuit'}
+                                Offre {getPlanLabel(effectivePlan)}
                               </h3>
+                              {subscription?.isPioneer && (
+                                <span className="rounded bg-[#eff4ee] px-1.5 py-0.5 text-[10.5px] font-bold text-[#2f6030]">
+                                  Pionnier -30 % à vie
+                                </span>
+                              )}
                             </div>
                             <p className="mt-1 text-[12.5px] text-[#5f5e59]">
+                              {subscription?.planExpiresAt && effectivePlan !== 'free'
+                                ? `Valable jusqu’au ${formatFrenchShortDate(subscription.planExpiresAt)}. `
+                                : subscription?.expired
+                                ? 'Ton offre payante est expirée : tu es revenu en Gratuit sans rien perdre. '
+                                : ''}
                               <span className="tabular-nums">{shopCount}</span> boutique
                               {shopCount > 1 ? 's' : ''} active
-                              {shopCount > 1 ? 's' : ''} · Assistant vocal, dettes,
-                              stocks et exports inclus.
+                              {shopCount > 1 ? 's' : ''}.
                             </p>
                           </div>
                           <Link
                             to="/tarifs"
                             onClick={onClose}
-                            className="inline-flex min-h-[40px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-4 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f0efe9] sm:min-h-[36px]"
+                            className="inline-flex min-h-[40px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[#3D7A3E] px-4 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030] sm:min-h-[36px]"
                           >
-                            Voir les tarifs
+                            Voir les offres
                           </Link>
                         </div>
 
+                        {subscription?.latestPayment && (
+                          <div
+                            className={`rounded-xl border px-4 py-3 text-[12.5px] ${
+                              subscription.latestPayment.status === 'pending'
+                                ? 'border-[#9a5b13]/25 bg-[#faf6ee] text-[#7a4a10]'
+                                : subscription.latestPayment.status === 'approved'
+                                ? 'border-[#3D7A3E]/25 bg-[#eff4ee] text-[#2f6030]'
+                                : 'border-[#b42318]/20 bg-[#fdf4f3] text-[#912018]'
+                            }`}
+                          >
+                            <p className="font-semibold">
+                              Dernier paiement ({subscription.latestPayment.amountFcfa.toLocaleString('fr-FR')} F · {subscription.latestPayment.transactionId}) :{' '}
+                              {subscription.latestPayment.status === 'pending'
+                                ? 'en attente de validation'
+                                : subscription.latestPayment.status === 'approved'
+                                ? 'validé'
+                                : 'refusé'}
+                            </p>
+                            {subscription.latestPayment.adminNote && (
+                              <p className="mt-0.5 text-[12px]">
+                                Note : {subscription.latestPayment.adminNote}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
                         <div>
                           <h3 className="mb-2 text-[13.5px] font-bold text-[#171715]">
-                            Inclus dans votre abonnement
+                            Ce qui est inclus
                           </h3>
                           <dl className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07] text-[13px]">
                             <div className="flex items-center justify-between gap-4 py-3">
+                              <dt className="text-[#8f8d87]">Assistant vocal ce mois</dt>
+                              <dd className="font-mono font-semibold text-[#171715] tabular-nums">
+                                {effectivePlan === 'free'
+                                  ? `${subscription?.quota?.used ?? 0} / ${subscription?.quota?.limit ?? 30}`
+                                  : 'Illimité'}
+                              </dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 py-3">
                               <dt className="text-[#8f8d87]">Boutiques actives</dt>
                               <dd className="font-mono font-semibold text-[#171715] tabular-nums">
-                                {shopCount} / {settings.plan === 'pro' ? 'Illimité' : '2'}
+                                {shopCount} / {effectivePlan === 'pro' ? 'Plusieurs' : '1'}
                               </dd>
                             </div>
                             <div className="flex items-center justify-between gap-4 py-3">
-                              <dt className="text-[#8f8d87]">Assistant vocal</dt>
-                              <dd className="font-medium text-[#171715]">
-                                Français · Haoussa · Zarma
+                              <dt className="text-[#8f8d87]">Jours offerts par parrainage</dt>
+                              <dd className="font-mono font-semibold text-[#3D7A3E] tabular-nums">
+                                +{subscription?.referralBonusDays ?? 0} jour{(subscription?.referralBonusDays ?? 0) > 1 ? 's' : ''}
                               </dd>
                             </div>
-                            <div className="flex items-center justify-between gap-4 py-3">
-                              <dt className="text-[#8f8d87]">Sauvegarde</dt>
-                              <dd className="font-medium text-[#171715]">
-                                {user ? 'Cloud synchronisé + hors ligne' : 'Locale hors ligne'}
-                              </dd>
-                            </div>
-                            <div className="flex items-center justify-between gap-4 py-3">
-                              <dt className="text-[#8f8d87]">Exports</dt>
-                              <dd className="font-medium text-[#171715]">
-                                Ventes CSV &amp; archive JSON
+                            {subscription?.referenceCode && (
+                              <div className="flex items-center justify-between gap-4 py-3">
+                                <dt className="text-[#8f8d87]">Référence paiement</dt>
+                                <dd className="font-mono font-bold text-[#171715]">
+                                  {subscription.referenceCode}
+                                </dd>
+                              </div>
+                            )}
+                            <div className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                              <dt className="shrink-0 text-[#8f8d87]">Support WhatsApp</dt>
+                              <dd className="flex flex-wrap gap-2 font-medium text-[#171715] sm:justify-end">
+                                {effectivePlan === 'pro' ? (
+                                  parseSupportWhatsappNumbers(
+                                    subscription?.supportWhatsappNumber
+                                  ).map((num) => (
+                                    <a
+                                      key={num}
+                                      href={`https://wa.me/${num.replace(/\D/g, '')}?text=${encodeURIComponent(
+                                        `Bonjour support prioritaire Zando Pro — Boutique ${settings.shopName || ''} (${subscription?.referenceCode || ''})`
+                                      )}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#3D7A3E]/25 bg-[#eff4ee] px-2.5 py-1 font-mono text-[12px] font-semibold text-[#2f6030] hover:bg-[#e1ede0]"
+                                    >
+                                      <MessageCircle className="h-3.5 w-3.5" />
+                                      <span>{num}</span>
+                                    </a>
+                                  ))
+                                ) : (
+                                  'Standard (support prioritaire dans Pro)'
+                                )}
                               </dd>
                             </div>
                           </dl>
+                        </div>
+
+                        {/* Équipe / Comptes employés (Pro) */}
+                        <div>
+                          <div className="mb-2 flex items-center justify-between gap-3">
+                            <div>
+                              <h3 className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#171715]">
+                                <Users className="h-4 w-4 text-[#3D7A3E]" />
+                                <span>Équipe (employés)</span>
+                              </h3>
+                              <p className="text-[12px] text-[#8f8d87]">
+                                Jusqu&apos;à {PRO_MAX_EMPLOYEES} comptes employés dans l&apos;offre Pro.
+                              </p>
+                            </div>
+                            {effectivePlan !== 'pro' && (
+                              <Link
+                                to="/tarifs"
+                                onClick={onClose}
+                                className="shrink-0 whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3 py-1.5 text-[12px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+                              >
+                                Passer à Pro
+                              </Link>
+                            )}
+                          </div>
+
+                          {effectivePlan === 'pro' && user ? (
+                            <div className="space-y-3 rounded-xl border border-[#171715]/10 bg-[#f7f6f3] p-4">
+                              <form
+                                onSubmit={(e) => void handleInviteEmployee(e)}
+                                className="flex flex-col gap-2 sm:flex-row"
+                              >
+                                <input
+                                  type="email"
+                                  value={employeeEmail}
+                                  onChange={(e) => setEmployeeEmail(e.target.value)}
+                                  placeholder="E-mail du compte Zando de l’employé"
+                                  aria-label="Adresse e-mail de l’employé"
+                                  disabled={employeeBusy || employees.length >= PRO_MAX_EMPLOYEES}
+                                  className="min-h-[40px] flex-1 rounded-lg border border-[#171715]/12 bg-white px-3 text-[13px] text-[#171715] placeholder:text-[#8f8d87] focus:border-[#3D7A3E] focus:outline-none disabled:opacity-60"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={employeeBusy || employees.length >= PRO_MAX_EMPLOYEES}
+                                  className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#3D7A3E] px-3.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030] disabled:opacity-60"
+                                >
+                                  <UserPlus className="h-3.5 w-3.5" />
+                                  <span>Ajouter</span>
+                                </button>
+                              </form>
+
+                              {employeeError && (
+                                <p className="text-[12px] font-semibold text-[#b42318]">
+                                  {employeeError}
+                                </p>
+                              )}
+                              {employeeMessage && (
+                                <p className="text-[12px] font-semibold text-[#2f6030]">
+                                  {employeeMessage}
+                                </p>
+                              )}
+
+                              {employeesLoading ? (
+                                <p className="flex items-center gap-2 text-[12px] text-[#5f5e59]">
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  <span>Chargement de l&apos;équipe…</span>
+                                </p>
+                              ) : employees.length === 0 ? (
+                                <p className="text-[12px] text-[#5f5e59]">
+                                  Aucun employé ajouté pour le moment ({employees.length} / {PRO_MAX_EMPLOYEES}).
+                                </p>
+                              ) : (
+                                <ul className="divide-y divide-[#171715]/[0.07] rounded-lg border border-[#171715]/[0.08] bg-white">
+                                  {employees.map((emp) => (
+                                    <li
+                                      key={emp.userId}
+                                      className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12.5px]"
+                                    >
+                                      <span className="truncate font-medium text-[#171715]">
+                                        {emp.email}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={employeeBusy}
+                                        onClick={() => void handleRemoveEmployee(emp.userId)}
+                                        className="shrink-0 text-[12px] font-semibold text-[#b42318] hover:underline disabled:opacity-60"
+                                      >
+                                        Retirer
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="rounded-xl border border-dashed border-[#171715]/14 bg-[#fafaf8] px-4 py-3 text-[12.5px] text-[#5f5e59]">
+                              Avec l&apos;offre Pro, ajoute jusqu&apos;à {PRO_MAX_EMPLOYEES} employés qui accèdent à ta boutique depuis leur téléphone.
+                            </p>
+                          )}
                         </div>
 
                         <div>
@@ -576,8 +828,8 @@ export function SettingsModal({
                                       {shop.name}
                                     </p>
                                     <p className="truncate text-[11.5px] text-[#8f8d87]">
-                                      {shop.city || 'Niamey'} · Plan{' '}
-                                      {shop.plan === 'pro' ? 'Pro' : 'Gratuit'}
+                                      {shop.city || 'Niamey'} · Offre{' '}
+                                      {getPlanLabel(shop.plan || 'free')}
                                     </p>
                                   </div>
                                   <span
@@ -709,6 +961,72 @@ export function SettingsModal({
                         </div>
 
                         <div className="divide-y divide-[#171715]/[0.07] border-y border-[#171715]/[0.07]">
+                          {onExportPdf && (
+                            <div className="flex items-center justify-between gap-4 py-4">
+                              <div className="flex min-w-0 items-start gap-3">
+                                <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-semibold text-[#171715]">
+                                    Rapport PDF (.pdf)
+                                  </p>
+                                  <p className="text-[11.5px] text-[#8f8d87]">
+                                    Ventes, dettes impayées et stock prêts à imprimer.
+                                  </p>
+                                </div>
+                              </div>
+                              {effectivePlan === 'pro' ? (
+                                <button
+                                  type="button"
+                                  onClick={onExportPdf}
+                                  className="inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030] sm:min-h-[34px]"
+                                >
+                                  Télécharger PDF
+                                </button>
+                              ) : (
+                                <Link
+                                  to="/tarifs"
+                                  onClick={onClose}
+                                  className="inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[34px]"
+                                >
+                                  Inclus dans Pro
+                                </Link>
+                              )}
+                            </div>
+                          )}
+
+                          {onExportExcel && (
+                            <div className="flex items-center justify-between gap-4 py-4">
+                              <div className="flex min-w-0 items-start gap-3">
+                                <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-semibold text-[#171715]">
+                                    Classeur Excel (.xls)
+                                  </p>
+                                  <p className="text-[11.5px] text-[#8f8d87]">
+                                    4 onglets : Ventes, Dettes, Stock et Dépenses.
+                                  </p>
+                                </div>
+                              </div>
+                              {effectivePlan === 'pro' ? (
+                                <button
+                                  type="button"
+                                  onClick={onExportExcel}
+                                  className="inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg bg-[#3D7A3E] px-3.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030] sm:min-h-[34px]"
+                                >
+                                  Télécharger Excel
+                                </button>
+                              ) : (
+                                <Link
+                                  to="/tarifs"
+                                  onClick={onClose}
+                                  className="inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg border border-[#171715]/12 bg-white px-3.5 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2] sm:min-h-[34px]"
+                                >
+                                  Inclus dans Pro
+                                </Link>
+                              )}
+                            </div>
+                          )}
+
                           <div className="flex items-center justify-between gap-4 py-4">
                             <div className="flex min-w-0 items-start gap-3">
                               <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-[#3D7A3E]" />

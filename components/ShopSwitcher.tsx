@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, MapPin, Phone, Plus, Store, X } from 'lucide-react';
 import type { ShopSummary } from '@/types/shop';
 import { NIGER_CITIES } from '@/lib/onboardingMeta';
+import { getPlanLabel } from '@/lib/billingLogic';
 
 interface ShopSwitcherProps {
   open: boolean;
@@ -166,7 +167,7 @@ export function ShopSwitcher({
                               {shop.name}
                             </p>
                             <p className="truncate text-[11.5px] text-[#5f5e59]">
-                              {shop.city} · Plan {shop.plan === 'pro' ? 'Pro' : 'Gratuit'}
+                              {shop.city} · Offre {getPlanLabel(shop.plan || 'free')}
                             </p>
                           </div>
                         </div>

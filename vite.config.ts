@@ -77,6 +77,19 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
           process.env.SUPABASE_SERVICE_ROLE_KEY ||
           '',
         APP_ORIGIN: env.APP_ORIGIN || process.env.APP_ORIGIN || '',
+        AIRTEL_MONEY_NUMBER:
+          env.AIRTEL_MONEY_NUMBER ||
+          env.VITE_AIRTEL_MONEY_NUMBER ||
+          process.env.AIRTEL_MONEY_NUMBER ||
+          '',
+        SUPPORT_WHATSAPP_NUMBER:
+          env.SUPPORT_WHATSAPP_NUMBER ||
+          process.env.SUPPORT_WHATSAPP_NUMBER ||
+          '',
+        FREE_LIMIT_EFFECTIVE_AT:
+          env.FREE_LIMIT_EFFECTIVE_AT ||
+          process.env.FREE_LIMIT_EFFECTIVE_AT ||
+          '',
       };
 
       if (method === 'OPTIONS') {
@@ -142,6 +155,10 @@ function cloudflareDevFunctionsPlugin(env: Record<string, string>): Plugin {
       server.middlewares.use(
         '/api/account',
         handleApiRoute('/api/account', () => import('./functions/api/account.js'))
+      );
+      server.middlewares.use(
+        '/api/billing',
+        handleApiRoute('/api/billing', () => import('./functions/api/billing.js'))
       );
     },
   };

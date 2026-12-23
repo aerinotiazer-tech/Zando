@@ -8,6 +8,10 @@ import {
   onRequestOptions as onAccountOptions,
   onRequestPost as onAccountPost,
 } from './functions/api/account.js';
+import {
+  onRequestOptions as onBillingOptions,
+  onRequestPost as onBillingPost,
+} from './functions/api/billing.js';
 
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
@@ -117,6 +121,16 @@ export default {
         }
         if (request.method === 'DELETE') {
           return withSecurityHeaders(await onAccountDelete({ request, env, ctx }));
+        }
+        return methodNotAllowed();
+      }
+
+      if (url.pathname === '/api/billing') {
+        if (request.method === 'OPTIONS') {
+          return withSecurityHeaders(await onBillingOptions({ request, env, ctx }));
+        }
+        if (request.method === 'POST') {
+          return withSecurityHeaders(await onBillingPost({ request, env, ctx }));
         }
         return methodNotAllowed();
       }

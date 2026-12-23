@@ -1,13 +1,19 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { supabaseSync } from '@/lib/supabaseSync';
+import { parseRecoveryFromUrl } from '@/lib/authRecovery';
 import {
   clearPendingReferralCode,
   readPendingReferralCode,
 } from '@/lib/referralLogic';
 import { MarketingHeader } from '@/components/MarketingHeader';
 import { MarketingFooter } from '@/components/MarketingFooter';
-import { WelcomeScreen } from '@/components/WelcomeScreen';
+import { WelcomeScreen, type WelcomeAuthTab } from '@/components/WelcomeScreen';
+
+interface ConnexionPageProps {
+  defaultTab?: WelcomeAuthTab;
+}
 
 function nextAppUrlWithOptionalPrompt(): string {
   if (typeof window === 'undefined') return '/app';
@@ -15,8 +21,31 @@ function nextAppUrlWithOptionalPrompt(): string {
   return prompt ? `/app?prompt=${encodeURIComponent(prompt)}` : '/app';
 }
 
-export function ConnexionPage() {
+export function ConnexionPage({ defaultTab = 'signup' }: ConnexionPageProps) {
   const navigate = useNavigate();
+  const [initialState] = useState<{ tab: WelcomeAuthTab; error: string }>(() => {
+    if (typeof window === 'undefined') {
+      return { tab: defaultTab, error: '' };
+    }
+    const parsed = parseRecoveryFromUrl(window.location.search, window.location.hash);
+    if (parsed.isRecovery) {
+      return { tab: 'update', error: '' };
+    }
+    if (parsed.hasError) {
+      return { tab: 'reset', error: parsed.errorMessage };
+    }
+    return { tab: defaultTab, error: '' };
+  });
+  const [recoveryActive, setRecoveryActive] = useState<boolean>(
+    initialState.tab === 'update'
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    return supabaseSync.onPasswordRecovery(() => {
+      setRecoveryActive(true);
+    });
+  }, []);
 
   const handleAuthSignIn = async (email: string, password: string) => {
     await supabaseSync.signIn(email, password);
@@ -46,14 +75,25 @@ export function ConnexionPage() {
     return { needsEmailConfirm: res.needsEmailConfirm };
   };
 
+  const handlePasswordUpdated = () => {
+    window.localStorage.setItem('zando_entered_app_v1', '1');
+    navigate('/app', { replace: true });
+  };
+
+  const activeTab: WelcomeAuthTab = recoveryActive ? 'update' : initialState.tab;
+
   return (
     <div className="flex min-h-screen flex-col bg-[#f5f5f2]">
       <MarketingHeader />
       <div className="flex-1">
         <WelcomeScreen
+          key={activeTab}
+          initialAuthTab={activeTab}
+          initialError={recoveryActive ? '' : initialState.error}
           onStartLocal={() => navigate('/app')}
           onAuthSignIn={isSupabaseConfigured() ? handleAuthSignIn : undefined}
           onAuthSignUp={isSupabaseConfigured() ? handleAuthSignUp : undefined}
+          onPasswordUpdated={handlePasswordUpdated}
         />
       </div>
       <MarketingFooter />

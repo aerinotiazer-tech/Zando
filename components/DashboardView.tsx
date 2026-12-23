@@ -13,6 +13,7 @@ import {
   Circle,
   Clock,
   CloudOff,
+  Copy,
   Database,
   Gift,
   MessageCircle,
@@ -20,6 +21,7 @@ import {
   PackagePlus,
   Plus,
   Receipt,
+  Share2,
   ShoppingCart,
   TrendingUp,
   Wallet,
@@ -106,6 +108,7 @@ export function DashboardView({
     amount: number;
   } | null>(null);
   const [query, setQuery] = useState('');
+  const [summaryCopied, setSummaryCopied] = useState(false);
 
   const todaySales = getTodaySalesSummary(data.sales);
   const todayCashIn = computeTodayCashIn(data.sales, data.debtPayments);
@@ -933,6 +936,110 @@ export function DashboardView({
         )}
       </section>
 
+      {/* Résumé de la semaine (fonction réelle Plus, prêt à partager) */}
+      <section
+        className="zando-surface p-5"
+        aria-label="Résumé de la semaine"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-[15px] font-bold tracking-[-0.015em] text-[#171715]">
+              Résumé de la semaine
+            </h2>
+            <p className="mt-0.5 text-[12.5px] text-[#5f5e59]">
+              Tes chiffres des 7 derniers jours, prêts à copier ou envoyer sur WhatsApp.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const text = [
+                  `Résumé Zando (7 jours) — ${data.settings.shopName || 'Ma boutique'}`,
+                  `Ventes : ${formatFCFA(weekly.weekSales, 'FCFA')}`,
+                  `Dépenses : ${formatFCFA(weekly.weekExpenses, 'FCFA')}`,
+                  `Bénéfice net : ${formatFCFA(weekly.weekProfit, 'FCFA')}`,
+                  `Dettes à encaisser : ${formatFCFA(unpaid.total, 'FCFA')}`,
+                  topProducts[0]
+                    ? `Top produit : ${topProducts[0].productName} (${formatFCFA(topProducts[0].revenue, 'FCFA')})`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                void navigator.clipboard?.writeText(text).catch(() => {});
+                setSummaryCopied(true);
+                window.setTimeout(() => setSummaryCopied(false), 2000);
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#171715]/12 bg-white px-3 text-[12.5px] font-semibold text-[#171715] transition hover:bg-[#f5f5f2]"
+            >
+              {summaryCopied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#3D7A3E]" />
+                  <span>Copié</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-[#5f5e59]" />
+                  <span>Copier</span>
+                </>
+              )}
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(
+                [
+                  `Résumé Zando (7 jours) — ${data.settings.shopName || 'Ma boutique'}`,
+                  `Ventes : ${formatFCFA(weekly.weekSales, 'FCFA')}`,
+                  `Dépenses : ${formatFCFA(weekly.weekExpenses, 'FCFA')}`,
+                  `Bénéfice net : ${formatFCFA(weekly.weekProfit, 'FCFA')}`,
+                  `Dettes à encaisser : ${formatFCFA(unpaid.total, 'FCFA')}`,
+                  topProducts[0]
+                    ? `Top produit : ${topProducts[0].productName} (${formatFCFA(topProducts[0].revenue, 'FCFA')})`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n')
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#3D7A3E] px-3 text-[12.5px] font-semibold text-white transition hover:bg-[#2f6030]"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>WhatsApp</span>
+            </a>
+          </div>
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-[#171715]/[0.07] bg-[#f7f6f3] p-3">
+            <dt className="text-[11px] font-medium text-[#8f8d87]">Ventes (7j)</dt>
+            <dd className="mt-1 font-mono text-[15px] font-bold text-[#171715] tabular-nums">
+              {formatFCFA(weekly.weekSales, 'F')}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[#171715]/[0.07] bg-[#f7f6f3] p-3">
+            <dt className="text-[11px] font-medium text-[#8f8d87]">Dépenses (7j)</dt>
+            <dd className="mt-1 font-mono text-[15px] font-bold text-[#171715] tabular-nums">
+              {formatFCFA(weekly.weekExpenses, 'F')}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[#171715]/[0.07] bg-[#eff4ee] p-3">
+            <dt className="text-[11px] font-medium text-[#2f6030]">Bénéfice net</dt>
+            <dd
+              className={`mt-1 font-mono text-[15px] font-bold tabular-nums ${
+                weekly.weekProfit >= 0 ? 'text-[#2f6030]' : 'text-[#b42318]'
+              }`}
+            >
+              {formatFCFA(weekly.weekProfit, 'F')}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-[#171715]/[0.07] bg-[#f7f6f3] p-3">
+            <dt className="text-[11px] font-medium text-[#8f8d87]">Dettes ouvertes</dt>
+            <dd className="mt-1 font-mono text-[15px] font-bold text-[#b42318] tabular-nums">
+              {formatFCFA(unpaid.total, 'F')}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
       {onOpenReferral && (
         <button
           type="button"
@@ -948,7 +1055,7 @@ export function DashboardView({
                 Inviter un boutiquier · +30 jours offerts
               </p>
               <p className="truncate text-[12px] text-[#5f5e59]">
-                Partagez votre code unique : vous et votre filleul gagnez 30 jours Pro dès sa 5e vente.
+                Partagez votre code unique : vous et votre filleul gagnez 30 jours Plus dès sa 5e vente.
               </p>
             </div>
           </div>

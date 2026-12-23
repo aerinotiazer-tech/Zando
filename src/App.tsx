@@ -1,8 +1,16 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import { LandingMosaicPage } from '@/components/LandingMosaicPage';
 import { BrandLogo } from '@/components/BrandLogo';
 import { storePendingReferralCode } from '@/lib/referralLogic';
+import { shouldRedirectToRecoveryRoute } from '@/lib/authRecovery';
 
 const BoutiqueApp = lazy(() =>
   import('@/components/BoutiqueApp').then((m) => ({ default: m.BoutiqueApp }))
@@ -36,6 +44,11 @@ const AdminAmbassadeursPage = lazy(() =>
     default: m.AdminAmbassadeursPage,
   }))
 );
+const AdminAbonnementsPage = lazy(() =>
+  import('@/src/pages/AdminAbonnementsPage').then((m) => ({
+    default: m.AdminAbonnementsPage,
+  }))
+);
 const MentionsLegalesPage = lazy(() =>
   import('@/src/pages/MentionsLegalesPage').then((m) => ({
     default: m.MentionsLegalesPage,
@@ -51,7 +64,9 @@ const CguPage = lazy(() =>
 );
 
 function ScrollAndCaptureReferral() {
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
+  const navigate = useNavigate();
+
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
@@ -62,6 +77,12 @@ function ScrollAndCaptureReferral() {
       storePendingReferralCode(refParam);
     }
   }, [search]);
+
+  useEffect(() => {
+    if (shouldRedirectToRecoveryRoute(pathname, search, hash)) {
+      navigate(`/reinitialiser-mot-de-passe${search}${hash}`, { replace: true });
+    }
+  }, [pathname, search, hash, navigate]);
 
   return null;
 }
@@ -94,8 +115,13 @@ export default function App() {
           <Route path="/ambassadeurs" element={<AmbassadeursPage />} />
           <Route path="/mes-boutiques" element={<MesBoutiquesPage />} />
           <Route path="/admin/ambassadeurs" element={<AdminAmbassadeursPage />} />
+          <Route path="/admin/abonnements" element={<AdminAbonnementsPage />} />
           <Route path="/installer" element={<InstallerPage />} />
           <Route path="/connexion" element={<ConnexionPage />} />
+          <Route
+            path="/reinitialiser-mot-de-passe"
+            element={<ConnexionPage defaultTab="reset" />}
+          />
           <Route path="/app" element={<BoutiqueApp />} />
           <Route path="/mentions-legales" element={<MentionsLegalesPage />} />
           <Route path="/confidentialite" element={<ConfidentialitePage />} />

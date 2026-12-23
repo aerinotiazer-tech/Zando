@@ -158,6 +158,12 @@ export function AdminAmbassadeursPage() {
           </Link>
           <div className="flex items-center gap-3">
             <Link
+              to="/admin/abonnements"
+              className="text-[12.5px] font-semibold text-[#5f5e59] hover:text-[#171715]"
+            >
+              Paiements
+            </Link>
+            <Link
               to="/mes-boutiques"
               className="text-[12.5px] font-semibold text-[#5f5e59] hover:text-[#171715]"
             >

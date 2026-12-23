@@ -12,6 +12,9 @@ import {
   readPendingReferralCode,
   storePendingReferralCode,
 } from '@/lib/referralLogic';
+import { validateNewPassword } from '@/lib/authRecovery';
+
+export type WelcomeAuthTab = 'signup' | 'signin' | 'reset' | 'update';
 
 interface WelcomeScreenProps {
   onStartLocal?: () => void;
@@ -20,6 +23,9 @@ interface WelcomeScreenProps {
     email: string,
     password: string
   ) => Promise<{ needsEmailConfirm: boolean }>;
+  onPasswordUpdated?: () => void;
+  initialAuthTab?: WelcomeAuthTab;
+  initialError?: string;
 }
 
 const STEPS = [
@@ -44,17 +50,21 @@ export function WelcomeScreen({
   onStartLocal,
   onAuthSignIn,
   onAuthSignUp,
+  onPasswordUpdated,
+  initialAuthTab = 'signup',
+  initialError = '',
 }: WelcomeScreenProps) {
   const supabaseActive = isSupabaseConfigured();
-  const [authTab, setAuthTab] = useState<'signup' | 'signin' | 'reset'>('signup');
+  const [authTab, setAuthTab] = useState<WelcomeAuthTab>(initialAuthTab);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
   const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
   const [referralCode, setReferralCode] = useState<string>(() => {
     if (typeof window === 'undefined') return '';
     const paramRef = new URLSearchParams(window.location.search).get('ref');
@@ -98,13 +108,47 @@ export function WelcomeScreen({
       try {
         await supabaseSync.resetPassword(email.trim());
         setNotice(
-          'Lien de réinitialisation envoyé. Vérifiez votre boîte e-mail.'
+          'Si un compte existe avec cet e-mail, vous recevrez un lien de réinitialisation. Pensez à vérifier vos courriers indésirables (spam).'
         );
       } catch (err) {
         setError(
           err instanceof Error
             ? err.message
             : 'Envoi impossible. Vérifiez votre adresse e-mail.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (supabaseActive && authTab === 'update') {
+      if (passwordUpdated) {
+        onPasswordUpdated?.();
+        return;
+      }
+      const validationError = validateNewPassword(password, confirmPassword);
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await supabaseSync.updatePassword(password);
+        if (typeof window !== 'undefined' && (window.location.hash || window.location.search)) {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
+        setPassword('');
+        setConfirmPassword('');
+        setPasswordUpdated(true);
+        setNotice(
+          'Mot de passe mis à jour ! Vous êtes maintenant connecté à votre compte.'
+        );
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de mettre à jour le mot de passe. Demandez un nouveau lien.'
         );
       } finally {
         setSubmitting(false);
@@ -231,14 +275,18 @@ export function WelcomeScreen({
             <BrandLogo size={38} />
             <div>
               <h1 className="text-[20px] font-extrabold tracking-[-0.025em] text-[#171715]">
-                {authTab === 'reset'
+                {authTab === 'update'
+                  ? 'Nouveau mot de passe'
+                  : authTab === 'reset'
                   ? 'Mot de passe oublié'
                   : authTab === 'signin'
                   ? 'Bon retour sur Zando'
                   : 'Créer votre compte'}
               </h1>
               <p className="text-[12.5px] text-[#5f5e59]">
-                {authTab === 'reset'
+                {authTab === 'update'
+                  ? 'Choisissez un nouveau mot de passe sécurisé'
+                  : authTab === 'reset'
                   ? 'Recevez un lien par e-mail'
                   : authTab === 'signin'
                   ? 'Accédez à votre boutique synchronisée'
@@ -247,7 +295,7 @@ export function WelcomeScreen({
             </div>
           </div>
 
-          {supabaseActive && authTab !== 'reset' && (
+          {supabaseActive && authTab !== 'reset' && authTab !== 'update' && (
             <div className="mt-6 grid grid-cols-2 gap-1 rounded-lg border border-[#171715]/10 bg-[#f5f5f2] p-1">
               <button
                 type="button"
@@ -285,7 +333,7 @@ export function WelcomeScreen({
           )}
 
           <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
-            {supabaseActive && (
+            {supabaseActive && authTab !== 'update' && (
               <div>
                 <label
                   htmlFor="auth-email"
@@ -311,14 +359,14 @@ export function WelcomeScreen({
               </div>
             )}
 
-            {supabaseActive && authTab !== 'reset' && (
+            {supabaseActive && authTab !== 'reset' && !(authTab === 'update' && passwordUpdated) && (
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
                   <label
                     htmlFor="auth-password"
                     className="block text-[13px] font-semibold text-[#171715]"
                   >
-                    Mot de passe
+                    {authTab === 'update' ? 'Nouveau mot de passe' : 'Mot de passe'}
                   </label>
                   {authTab === 'signin' && (
                     <button
@@ -354,7 +402,8 @@ export function WelcomeScreen({
               </div>
             )}
 
-            {supabaseActive && authTab === 'signup' && (
+            {supabaseActive &&
+              (authTab === 'signup' || (authTab === 'update' && !passwordUpdated)) && (
               <div>
                 <label
                   htmlFor="auth-password-confirm"
@@ -479,6 +528,10 @@ export function WelcomeScreen({
                   ? 'Vérification…'
                   : !supabaseActive
                   ? 'Configurer ma boutique'
+                  : authTab === 'update'
+                  ? passwordUpdated
+                    ? 'Ouvrir ma boutique'
+                    : 'Enregistrer le mot de passe'
                   : authTab === 'reset'
                   ? 'Envoyer le lien'
                   : authTab === 'signin'
@@ -487,6 +540,22 @@ export function WelcomeScreen({
               </span>
               <ArrowRight className="h-4 w-4" />
             </button>
+
+            {supabaseActive && authTab === 'update' && !passwordUpdated && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('reset');
+                  setPassword('');
+                  setConfirmPassword('');
+                  setError('');
+                  setNotice('');
+                }}
+                className="w-full py-1 text-center text-[13px] font-medium text-[#5f5e59] hover:text-[#171715]"
+              >
+                Demander un nouveau lien
+              </button>
+            )}
 
             {supabaseActive && authTab === 'reset' && (
               <button

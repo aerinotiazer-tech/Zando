@@ -27,6 +27,7 @@ import {
   deriveFallbackReferralCode,
   normalizeReferralCode,
 } from './referralLogic';
+import { isTransientNetworkError } from './offlineCache';
 
 function extractOnboarding(meta: unknown): OnboardingProfile | undefined {
   if (!meta || typeof meta !== 'object') return undefined;
@@ -104,6 +105,15 @@ export function readOfflineUser(): AuthUserProfile | null {
   }
 }
 
+export function saveOfflineUserOnboarding(
+  userId: string,
+  onboarding: OnboardingProfile
+): void {
+  const existing = readOfflineUser();
+  if (!existing || existing.id !== userId) return;
+  saveOfflineUser({ ...existing, onboarding });
+}
+
 function saveCachedSubscription(userId: string, sub: SubscriptionStatus): void {
   if (typeof window === 'undefined') return;
   try {
@@ -136,16 +146,8 @@ export function readCachedSubscription(userId?: string): SubscriptionStatus | nu
   }
 }
 
-function isNetworkFailureMessage(message?: string): boolean {
-  const lower = (message || '').toLowerCase();
-  return (
-    lower.includes('failed to fetch') ||
-    lower.includes('networkerror') ||
-    lower.includes('network request failed') ||
-    lower.includes('load failed') ||
-    lower.includes('fetch') ||
-    lower.includes('offline')
-  );
+function isNetworkFailureMessage(message?: string, status?: number): boolean {
+  return isTransientNetworkError(message, status);
 }
 
 /**
@@ -315,10 +317,14 @@ export const supabaseSync = {
     try {
       const { data, error } = await sb.auth.getUser();
       if (error) {
-        if (isNetworkFailureMessage(error.message)) {
+        const errStatus =
+          typeof (error as { status?: number }).status === 'number'
+            ? (error as { status?: number }).status
+            : undefined;
+        if (isNetworkFailureMessage(error.message, errStatus)) {
           return sessionUser || readOfflineUser();
         }
-        // Explicitly invalid / revoked session -> clear cached offline profile
+        // Explicitly invalid / revoked session (401/403) -> clear cached offline profile
         saveOfflineUser(null);
         return null;
       }
@@ -533,22 +539,50 @@ export const supabaseSync = {
     }
   },
 
-  async listShops(): Promise<ShopSummary[]> {
+  async listShopsStrict(): Promise<{
+    ok: boolean;
+    shops: ShopSummary[];
+    error?: string;
+  }> {
     const sb = getSupabaseClient();
-    if (!sb) return [];
-    const { data, error } = await sb
-      .from('shops')
-      .select('id, name, city, phone, plan, created_at')
-      .order('created_at', { ascending: true });
-    if (error || !data) return [];
-    return data.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      city: String(row.city || 'Niamey'),
-      phone: row.phone ? String(row.phone) : undefined,
-      plan: row.plan === 'pro' ? 'pro' : 'free',
-      createdAt: String(row.created_at),
-    }));
+    if (!sb) return { ok: false, shops: [], error: 'Supabase non configuré.' };
+    try {
+      const { data, error } = await sb
+        .from('shops')
+        .select('id, name, city, phone, plan, created_at')
+        .order('created_at', { ascending: true });
+      if (error) {
+        return { ok: false, shops: [], error: error.message };
+      }
+      if (!data) {
+        return { ok: false, shops: [], error: 'Réponse vide.' };
+      }
+      return {
+        ok: true,
+        shops: data.map((row) => ({
+          id: String(row.id),
+          name: String(row.name),
+          city: String(row.city || 'Niamey'),
+          phone: row.phone ? String(row.phone) : undefined,
+          plan:
+            row.plan === 'pro' || row.plan === 'plus'
+              ? row.plan
+              : 'free',
+          createdAt: String(row.created_at),
+        })),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        shops: [],
+        error: err instanceof Error ? err.message : 'Erreur réseau.',
+      };
+    }
+  },
+
+  async listShops(): Promise<ShopSummary[]> {
+    const res = await this.listShopsStrict();
+    return res.shops;
   },
 
   async createShopStrict(

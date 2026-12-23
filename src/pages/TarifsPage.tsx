@@ -6,8 +6,10 @@ import {
   Check,
   Clock,
   Copy,
+  ExternalLink,
   Loader2,
   MessageCircle,
+  Phone,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -29,6 +31,12 @@ import {
   parseSupportWhatsappNumbers,
 } from '@/lib/billingLogic';
 import { formatFCFA } from '@/lib/shopLogic';
+import {
+  NIGER_PAYMENT_METHODS,
+  buildPaymentLaunchPlan,
+  detectClientPlatform,
+  type PaymentMethodId,
+} from '@/lib/paymentMethods';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { supabaseSync } from '@/lib/supabaseSync';
 import { dataLayer } from '@/lib/dataLayer';
@@ -42,6 +50,8 @@ export function TarifsPage() {
   const [user, setUser] = useState<AuthUserProfile | null>(null);
   const [sub, setSub] = useState<SubscriptionStatus | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<'plus' | 'pro' | null>(null);
+  const [selectedMethod, setSelectedMethod] =
+    useState<PaymentMethodId>('airtel_money');
   const [txId, setTxId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [payError, setPayError] = useState('');
@@ -140,6 +150,21 @@ export function TarifsPage() {
   const checkoutAmount = selectedPlan
     ? getPlanPriceFcfa(selectedPlan, period, isPioneer)
     : 0;
+  const activeMethodDef =
+    NIGER_PAYMENT_METHODS.find((m) => m.id === selectedMethod) ||
+    NIGER_PAYMENT_METHODS[0];
+  const launchPlan = buildPaymentLaunchPlan(
+    selectedMethod,
+    airtelNumber,
+    formatFCFA(checkoutAmount, 'FCFA'),
+    detectClientPlatform()
+  );
+
+  const handleChoosePaymentMethod = (methodId: PaymentMethodId) => {
+    setSelectedMethod(methodId);
+    setPayError('');
+    void handleCopy('airtel', airtelNumber);
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[#f7f6f3] text-[#23221f]">
@@ -439,7 +464,7 @@ export function TarifsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[12px] font-semibold text-[#3D7A3E]">
-                    Paiement manuel · {DEFAULT_PAYMENT_METHODS_LABEL}
+                    Paiement manuel · Niger
                   </p>
                   <h2 className="mt-0.5 text-[20px] font-extrabold text-[#171715]">
                     Zando {getPlanLabel(selectedPlan)} ({period === 'annual' ? '1 an' : '1 mois'})
@@ -461,7 +486,7 @@ export function TarifsPage() {
                     <p className="text-[11.5px] font-medium text-[#6b6963]">
                       Montant exact à envoyer
                     </p>
-                    <p className="font-mono text-[22px] font-extrabold text-[#171715] tabular-nums">
+                    <p className="text-[24px] font-extrabold leading-tight tracking-[-0.02em] text-[#171715] tabular-nums">
                       {formatFCFA(checkoutAmount, 'FCFA')}
                     </p>
                   </div>
@@ -475,7 +500,7 @@ export function TarifsPage() {
                 <div className="flex items-center justify-between gap-3 border-t border-[#171715]/[0.08] pt-3">
                   <div className="min-w-0">
                     <p className="text-[11.5px] font-medium text-[#6b6963]">
-                      Numéro {DEFAULT_PAYMENT_METHODS_LABEL}
+                      Numéro de paiement
                     </p>
                     <p className="truncate font-mono text-[15px] font-bold text-[#171715]">
                       {airtelNumber}
@@ -519,20 +544,87 @@ export function TarifsPage() {
                 </div>
               </div>
 
+              {/* Interactive Niger payment chooser */}
+              <div className="mt-5">
+                <p className="mb-2 text-[13px] font-semibold text-[#171715]">
+                  1. Choisis ton moyen de paiement
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {NIGER_PAYMENT_METHODS.map((method) => {
+                    const active = selectedMethod === method.id;
+                    return (
+                      <button
+                        key={method.id}
+                        type="button"
+                        onClick={() => handleChoosePaymentMethod(method.id)}
+                        className={`flex flex-col items-start rounded-xl border p-3 text-left transition ${
+                          active
+                            ? 'border-[#3D7A3E] bg-[#eef4ed] ring-1 ring-[#3D7A3E]/25'
+                            : 'border-[#171715]/12 bg-white hover:bg-[#f7f6f3]'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-[13.5px] font-bold text-[#171715]">
+                            {method.label}
+                          </span>
+                          {active && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-[#3D7A3E]" />
+                          )}
+                        </div>
+                        <span className="mt-0.5 text-[11.5px] text-[#5f5e59]">
+                          {method.subtitle}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Direct launch action + short 3-step guide */}
+                <div className="mt-3 rounded-xl border border-[#3D7A3E]/20 bg-[#f7faf6] p-3.5">
+                  {launchPlan.primaryUrl && (
+                    <a
+                      href={launchPlan.primaryUrl}
+                      target={launchPlan.openInNewTab ? '_blank' : undefined}
+                      rel={launchPlan.openInNewTab ? 'noopener noreferrer' : undefined}
+                      onClick={() => void handleCopy('airtel', airtelNumber)}
+                      className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#171715] px-4 text-[13.5px] font-semibold text-white transition hover:bg-[#2a2a26]"
+                    >
+                      {activeMethodDef.ussdCode ? (
+                        <Phone className="h-4 w-4" />
+                      ) : (
+                        <ExternalLink className="h-4 w-4" />
+                      )}
+                      <span>{launchPlan.actionLabel}</span>
+                    </a>
+                  )}
+                  <ol className="mt-2.5 space-y-1 text-[12px] leading-snug text-[#464540]">
+                    {launchPlan.steps.map((step, i) => (
+                      <li key={step}>
+                        <span className="font-bold text-[#3D7A3E]">{i + 1}.</span>{' '}
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="mt-2 text-[11px] text-[#6b6963]">
+                    Par sécurité, ton téléphone te demandera toujours de confirmer avec ton code secret.
+                  </p>
+                </div>
+              </div>
+
               <form onSubmit={(e) => void handleSubmitPayment(e)} className="mt-5 space-y-4">
                 <div>
                   <label
                     htmlFor="airtel-tx-id"
                     className="mb-1.5 block text-[13px] font-semibold text-[#171715]"
                   >
-                    ID de transaction (Wave, Amana ou Airtel Money)
+                    2. {activeMethodDef.txLabel}
                   </label>
                   <input
                     id="airtel-tx-id"
                     type="text"
                     value={txId}
                     onChange={(e) => setTxId(e.target.value)}
-                    placeholder="Ex. MP261223.1402.A12345"
+                    placeholder={activeMethodDef.txPlaceholder}
                     className="min-h-[46px] w-full rounded-lg border border-[#171715]/15 bg-[#f7f6f3] px-3.5 font-mono text-base font-medium text-[#171715] placeholder:text-[#8f8d87] focus:border-[#3D7A3E] focus:bg-white focus:outline-none sm:text-[14px]"
                   />
                   <p className="mt-1 text-[11.5px] text-[#6b6963]">

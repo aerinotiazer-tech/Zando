@@ -32,7 +32,7 @@ export interface ShopSettings {
   shopName: string;
   city?: string;
   phone?: string;
-  plan?: 'free' | 'pro';
+  plan?: 'free' | 'plus' | 'pro';
   onboarded: boolean;
   onboarding?: OnboardingProfile;
   createdAt: string;
@@ -43,7 +43,7 @@ export interface ShopSummary {
   name: string;
   city: string;
   phone?: string;
-  plan: 'free' | 'pro';
+  plan: 'free' | 'plus' | 'pro';
   createdAt: string;
 }
 

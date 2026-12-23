@@ -168,7 +168,10 @@ function writeStore(store: ShopDataSnapshot, explicitShopId?: string): void {
         name: store.settings.shopName.trim(),
         city: store.settings.city?.trim() || 'Niamey',
         phone: store.settings.phone?.trim() || undefined,
-        plan: store.settings.plan === 'pro' ? 'pro' : 'free',
+        plan:
+          store.settings.plan === 'pro' || store.settings.plan === 'plus'
+            ? store.settings.plan
+            : 'free',
         createdAt: store.settings.createdAt || new Date().toISOString(),
       };
       if (idx >= 0) registry[idx] = entry;
@@ -203,7 +206,10 @@ export const dataLayer = {
           name: current.settings.shopName.trim(),
           city: current.settings.city?.trim() || 'Niamey',
           phone: current.settings.phone?.trim() || undefined,
-          plan: current.settings.plan === 'pro' ? 'pro' : 'free',
+          plan:
+            current.settings.plan === 'pro' || current.settings.plan === 'plus'
+              ? current.settings.plan
+              : 'free',
           createdAt: current.settings.createdAt,
         },
       ];
@@ -223,7 +229,7 @@ export const dataLayer = {
     name: string;
     city?: string;
     phone?: string;
-    plan?: 'free' | 'pro';
+    plan?: 'free' | 'plus' | 'pro';
     onboarding?: OnboardingProfile;
   }): ShopDataSnapshot {
     const shopId = input.id || createId('shop');

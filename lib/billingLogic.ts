@@ -16,7 +16,7 @@ export const PRO_MAX_EMPLOYEES = 3;
 export const DEFAULT_FREE_LIMIT_EFFECTIVE_AT = '2027-01-22T00:00:00Z';
 
 export const DEFAULT_AIRTEL_MONEY_NUMBER = '+227 88 27 00 88';
-export const DEFAULT_PAYMENT_METHODS_LABEL = 'Wave · Amana · Airtel Money';
+export const DEFAULT_PAYMENT_METHODS_LABEL = 'Airtel Money · Wave · AmanaTa · MyNITA';
 export const DEFAULT_SUPPORT_WHATSAPP_NUMBERS = [
   '+227 88 27 00 88',
   '+261 32 62 036 21',

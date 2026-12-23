@@ -54,7 +54,17 @@ import {
 } from '@/lib/exportPro';
 import { dataLayer } from '@/lib/dataLayer';
 import { isSupabaseConfigured } from '@/lib/supabase';
-import { readCachedSubscription, supabaseSync } from '@/lib/supabaseSync';
+import {
+  readCachedSubscription,
+  readOfflineUser,
+  saveOfflineUserOnboarding,
+  supabaseSync,
+} from '@/lib/supabaseSync';
+import {
+  pickFallbackShops,
+  shouldRequireOnboarding,
+  withTimeout,
+} from '@/lib/offlineCache';
 import {
   aggregateUnpaidDebts,
   formatFCFA,
@@ -96,13 +106,33 @@ export function BoutiqueApp() {
     dataLayer.getSnapshot()
   );
   const [shops, setShops] = useState<ShopSummary[]>(() => dataLayer.getShops());
-  const [user, setUser] = useState<AuthUserProfile | null>(null);
-  const [authChecked, setAuthChecked] = useState<boolean>(
-    () => !isSupabaseConfigured()
-  );
-  const [remoteShopsLoaded, setRemoteShopsLoaded] = useState<boolean>(
-    () => !isSupabaseConfigured()
-  );
+  const [user, setUser] = useState<AuthUserProfile | null>(() => {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false &&
+      isSupabaseConfigured()
+    ) {
+      return readOfflineUser();
+    }
+    return null;
+  });
+  const [authChecked, setAuthChecked] = useState<boolean>(() => {
+    if (!isSupabaseConfigured()) return true;
+    return (
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false &&
+      Boolean(readOfflineUser())
+    );
+  });
+  const [remoteShopsLoaded, setRemoteShopsLoaded] = useState<boolean>(() => {
+    if (!isSupabaseConfigured()) return true;
+    return (
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false &&
+      Boolean(readOfflineUser()) &&
+      dataLayer.getShops().length > 0
+    );
+  });
   const [showLocalWizard, setShowLocalWizard] = useState<boolean>(false);
   const [syncState, setSyncState] = useState<SyncState>(() =>
     isSupabaseConfigured() ? 'syncing' : 'local'
@@ -253,18 +283,54 @@ export function BoutiqueApp() {
 
       setSyncState('syncing');
       try {
-        const remoteShops = await supabaseSync.listShops();
+        const localShopsFallback = dataLayer.getShops();
+        const remoteRes = await withTimeout(
+          supabaseSync.listShopsStrict(),
+          5000,
+          { ok: false, shops: [], error: 'timeout' }
+        );
         if (cancelled) return;
-        setShops(remoteShops);
-        if (remoteShops.length > 0) {
+
+        const effectiveShops = pickFallbackShops(remoteRes, localShopsFallback);
+        setShops(effectiveShops);
+
+        if (!remoteRes.ok) {
+          // Transient network/timeout error: stay in the cached shop cleanly!
+          const localSnap = dataLayer.getSnapshot();
+          setData(localSnap);
+          if (localSnap.settings.onboarding) {
+            saveOfflineUserOnboarding(authUser.id, localSnap.settings.onboarding);
+          }
+          const cachedSub = readCachedSubscription(authUser.id);
+          if (cachedSub) {
+            setSubscription(cachedSub);
+            setIsAdminAccount(cachedSub.isAdmin);
+          }
+          setSyncState(navigator.onLine ? 'error' : 'offline');
+          return;
+        }
+
+        if (remoteRes.shops.length > 0) {
           const activeId = dataLayer.getActiveShopId();
           const chosen =
-            remoteShops.find((s) => s.id === activeId) || remoteShops[0];
-          const remoteSnap = await supabaseSync.loadShopSnapshot(chosen);
+            remoteRes.shops.find((s) => s.id === activeId) || remoteRes.shops[0];
+          const remoteSnap = await withTimeout(
+            supabaseSync.loadShopSnapshot(chosen),
+            6000,
+            null
+          );
           if (cancelled) return;
           if (remoteSnap) {
-            if (authUser.onboarding) {
-              remoteSnap.settings.onboarding = authUser.onboarding;
+            const mergedOnboarding =
+              authUser.onboarding || remoteSnap.settings.onboarding;
+            if (mergedOnboarding) {
+              remoteSnap.settings.onboarding = mergedOnboarding;
+              saveOfflineUserOnboarding(authUser.id, mergedOnboarding);
+              setUser((prev) =>
+                prev && !prev.onboarding
+                  ? { ...prev, onboarding: mergedOnboarding }
+                  : prev
+              );
             }
             dataLayer.replaceSnapshot(remoteSnap, chosen.id);
             setData(remoteSnap);
@@ -272,45 +338,55 @@ export function BoutiqueApp() {
             setSyncState('synced');
             if (
               shouldOpenReferral &&
-              (authUser.onboarding?.completedAt || remoteSnap.settings.onboarded)
+              (mergedOnboarding?.completedAt || remoteSnap.settings.onboarded)
             ) {
               window.history.replaceState({}, '', window.location.pathname);
               setSettingsSection('referral');
               setSettingsOpen(true);
             }
           } else {
-            setSyncState('error');
+            // Snapshot timed out or dropped: keep cached shop data usable offline.
+            const cachedSnap = dataLayer.switchShop(chosen.id);
+            setData(cachedSnap);
+            setSyncState(navigator.onLine ? 'error' : 'offline');
           }
         } else {
           setSyncState('synced');
         }
 
         const [refHub, subStatus] = await Promise.all([
-          supabaseSync.getReferralHubState(authUser.id),
-          supabaseSync.getSubscriptionStatus(authUser.id),
+          withTimeout(supabaseSync.getReferralHubState(authUser.id), 4500, null),
+          withTimeout(supabaseSync.getSubscriptionStatus(authUser.id), 4500, null),
         ]);
         if (!cancelled) {
           if (subStatus) {
             setSubscription(subStatus);
+          } else {
+            const cachedSub = readCachedSubscription(authUser.id);
+            if (cachedSub) setSubscription(cachedSub);
           }
-          setIsAmbassadorAccount(refHub.profile.typeCompte === 'ambassadeur');
-          setIsAdminAccount(refHub.isAdmin || Boolean(subStatus?.isAdmin));
-          setUnreadActivatedReferrals(
-            refHub.referrals.filter(
-              (r) =>
-                (r.statut === 'actif' || r.statut === 'récompensé') &&
-                !r.notifieParrain
-            )
-          );
-          if (
-            urlRef &&
-            refHub.profile.referralCode &&
-            urlRef.toUpperCase() === refHub.profile.referralCode.toUpperCase()
-          ) {
-            clearPendingReferralCode();
-            setSelfRefNotice(
-              'Vous ne pouvez pas utiliser votre propre code de parrainage.'
+          if (refHub) {
+            setIsAmbassadorAccount(refHub.profile.typeCompte === 'ambassadeur');
+            setIsAdminAccount(refHub.isAdmin || Boolean(subStatus?.isAdmin));
+            setUnreadActivatedReferrals(
+              refHub.referrals.filter(
+                (r) =>
+                  (r.statut === 'actif' || r.statut === 'récompensé') &&
+                  !r.notifieParrain
+              )
             );
+            if (
+              urlRef &&
+              refHub.profile.referralCode &&
+              urlRef.toUpperCase() === refHub.profile.referralCode.toUpperCase()
+            ) {
+              clearPendingReferralCode();
+              setSelfRefNotice(
+                'Vous ne pouvez pas utiliser votre propre code de parrainage.'
+              );
+            }
+          } else if (subStatus?.isAdmin) {
+            setIsAdminAccount(true);
           }
         }
       } catch {
@@ -423,8 +499,35 @@ export function BoutiqueApp() {
     onboarding: OnboardingProfile;
   }) => {
     if (isSupabaseConfigured() && user) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const localShops = dataLayer.getShops();
+        if (localShops.length > 0) {
+          setShops(localShops);
+          setData(dataLayer.getSnapshot());
+          setRemoteShopsLoaded(true);
+          setSyncState('offline');
+          return;
+        }
+        throw new Error(
+          'Connexion Internet requise pour créer ta première boutique. Réessaie dès que le réseau revient.'
+        );
+      }
       let targetShopId: string | null = null;
-      const existingRemote = await supabaseSync.listShops();
+      const remoteRes = await supabaseSync.listShopsStrict();
+      if (!remoteRes.ok) {
+        const localShops = dataLayer.getShops();
+        if (localShops.length > 0) {
+          setShops(localShops);
+          setData(dataLayer.getSnapshot());
+          setRemoteShopsLoaded(true);
+          setSyncState('offline');
+          return;
+        }
+        throw new Error(
+          'Impossible de joindre le serveur pour créer ta boutique. Vérifie ta connexion.'
+        );
+      }
+      const existingRemote = remoteRes.shops;
       if (existingRemote.length > 0) {
         const primary = existingRemote[0];
         targetShopId = primary.id;
@@ -482,6 +585,7 @@ export function BoutiqueApp() {
         targetShopId,
         payload.onboarding
       );
+      saveOfflineUserOnboarding(user.id, payload.onboarding);
       const pendingRef = readPendingReferralCode();
       if (pendingRef) {
         await supabaseSync.claimReferralCode(
@@ -848,10 +952,16 @@ export function BoutiqueApp() {
     return <Navigate to={`/connexion${nextSearch}`} replace />;
   }
 
-  // Logged-in user who hasn't completed the SaaS onboarding questionnaire OR has no shop yet
-  const needsOnboarding = isSupabaseConfigured()
-    ? !user?.onboarding?.completedAt || shops.length === 0 || !data.settings.onboarded
-    : showLocalWizard || !data.settings.onboarded;
+  // Logged-in user who genuinely has no completed shop yet
+  const needsOnboarding = shouldRequireOnboarding({
+    supabaseActive: isSupabaseConfigured(),
+    hasUser: Boolean(user),
+    userOnboardingDone: Boolean(user?.onboarding?.completedAt),
+    shopCount: shops.length,
+    activeShopOnboarded: Boolean(data.settings.onboarded),
+    isOffline: !isOnline,
+    showLocalWizard,
+  });
 
   if (needsOnboarding) {
     return (
@@ -1102,9 +1212,11 @@ export function BoutiqueApp() {
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Offline status strip */}
           {!isOnline && (
-            <div className="mx-4 mt-3 flex items-center justify-center gap-2 rounded-xl border border-[#b42318]/20 bg-[#fdf4f3] px-4 py-2 text-xs font-semibold text-[#b42318] lg:mx-0 lg:mt-0 lg:mb-3">
+            <div className="mx-4 mt-3 flex items-center justify-center gap-2 rounded-xl border border-[#b42318]/20 bg-[#fdf4f3] px-4 py-2 text-center text-xs font-semibold text-[#b42318] lg:mx-0 lg:mt-0 lg:mb-3">
               <WifiOff className="h-3.5 w-3.5 shrink-0" />
-              <span>Hors ligne — vos données restent enregistrées sur cet appareil</span>
+              <span>
+                Hors ligne — ventes, dettes et stock fonctionnent. Synchro et IA au retour d&apos;Internet.
+              </span>
             </div>
           )}
 
